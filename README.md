@@ -14,7 +14,7 @@ Personal companion log for your game save: garages, registered vehicles and save
 - **Wishlist**: star library vehicles you want, with a note on where to find them; it ticks off when you add one.
 - **Value**: price paid and mods cost per vehicle, with a collection total.
 - **Sold it**: mark a vehicle as sold (with an optional sale price). It frees its garage space, leaves the collection counts, and moves to a **Sold** list with total takings and profit, plus an optional note of where or who it went to. The Library marks models you have sold before. Undo sale puts it back.
-- **Outfit pieces**: hat, glasses, top, legs, shoes, accessories, each with a shop; filter outfits by character.
+- **Outfits**: like the game, Jason and Lucia each have 5 outfit slots. Each slot holds a photo and the outfit's name; tap an empty slot to fill it. Older outfits without a slot are shown under "Other saved outfits".
 - **Share in**: once installed, share a screenshot from your gallery to Stashbook to add it as a vehicle, outfit or garage.
 - **Backup reminder**: a banner if you haven't exported in two weeks.
 - **Offline, private**: everything is stored on the device (IndexedDB). Nothing is uploaded.

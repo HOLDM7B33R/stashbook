@@ -46,7 +46,6 @@ const state = {
   tab: TABS.includes(localStorage.getItem('tab')) ? localStorage.getItem('tab') : 'vehicles',
   q: { garages: '', vehicles: '', outfits: '', library: '' },
   garageFilter: 'all',
-  charFilter: 'all',
   lib: { kind: 'vehicles', cls: 'all', show: 'all' },
   chapter: Number(localStorage.getItem('chapter')) || 0,
   showLocked: false,
@@ -61,6 +60,7 @@ async function load() {
   // Sold vehicles are kept as a record but leave the collection, garages and library counts.
   state.vehicles = all.filter(v => !v.soldAt);
   state.sold = all.filter(v => v.soldAt).sort((a, b) => b.soldAt - a.soldAt);
+  await placeUnslottedOutfits();
   state.garages.sort((a, b) => a.name.localeCompare(b.name));
 }
 const garageById = id => state.garages.find(g => g.id === id);
@@ -330,30 +330,52 @@ function vehicleCard(v, mini = false) {
     ${mini ? '' : `<div class="card-sub">${v.soldAt ? esc(['Sold', v.soldPrice !== '' && v.soldPrice != null ? 'for ' + money(v.soldPrice) : '', new Date(v.soldAt).toLocaleDateString()].filter(Boolean).join(' ')) : `${esc(sub)}${sub && g ? ' · ' : ''}${g ? esc(g.name) : ''}`}</div>`}</div></button>`;
 }
 
+/* Outfits: in game each character keeps 5 saved outfits, so the tab is two rows of 5 slots. */
+const CHARS = ['Jason', 'Lucia'], OUTFIT_SLOTS_N = 5;
+const charOf = o => CHARS.find(c => c.toLowerCase() === (o.character || '').trim().toLowerCase()) || '';
+const inSlot = (c, n) => state.outfits.find(o => charOf(o) === c && o.slot === n);
+const isSlotted = o => charOf(o) && o.slot >= 1 && o.slot <= OUTFIT_SLOTS_N && inSlot(charOf(o), o.slot) === o;
+function firstFreeSlot(pref) {
+  for (const c of pref ? [pref, ...CHARS.filter(x => x !== pref)] : CHARS)
+    for (let n = 1; n <= OUTFIT_SLOTS_N; n++) if (!inSlot(c, n)) return { character: c, slot: n };
+  return null;
+}
+// Older outfits had no slot: put Jason's and Lucia's into their free slots once.
+async function placeUnslottedOutfits() {
+  const loose = state.outfits.filter(o => charOf(o) && o.slot === undefined).sort((a, b) => a.createdAt - b.createdAt);
+  const changed = [];
+  for (const o of loose) {
+    const c = charOf(o);
+    o.slot = 0;
+    for (let n = 1; n <= OUTFIT_SLOTS_N; n++) if (!inSlot(c, n)) { o.slot = n; o.character = c; break; }
+    changed.push(o);
+  }
+  if (changed.length) await db.putMany('outfits', changed);
+}
+
 function viewOutfits() {
-  if (!state.outfits.length) return emptyState('shirt', 'No outfits yet', 'Save a look: take a photo of it in the wardrobe and give it the name you used in game.', { act: 'add-outfit', label: 'Add outfit' });
-  const q = norm(state.q.outfits);
-  const chars = [...new Set(state.outfits.map(o => (o.character || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
-  if (state.charFilter !== 'all' && !chars.includes(state.charFilter)) state.charFilter = 'all';
-  const cf = state.charFilter;
-  const list = sortItems(state.outfits.filter(o => {
-    if (cf !== 'all' && (o.character || '').trim() !== cf) return false;
-    return !q || norm([o.name, o.tags?.join(' '), o.notes, o.character, ...(o.pieces || []).map(p => `${p.slot} ${p.item} ${p.shop}`)].join(' ')).includes(q);
-  }));
-  const chips = chars.length ? `<div class="chips"><button class="chip ${cf === 'all' ? 'on' : ''}" data-cfilter="all">All<b>${state.outfits.length}</b></button>${chars.map(c => `<button class="chip ${cf === c ? 'on' : ''}" data-cfilter="${esc(c)}">${esc(c)}<b>${state.outfits.filter(o => (o.character || '').trim() === c).length}</b></button>`).join('')}</div>` : '';
-  return `${searchBar('Search name, tag or piece…', sortSelect())}
-    ${chips}
-    <div class="grid">${list.map(o => outfitCard(o)).join('')}</div>
-    ${list.length ? '' : '<p class="empty">No outfits match.</p>'}`;
+  const rows = CHARS.map(c => {
+    const used = state.outfits.filter(o => isSlotted(o) && charOf(o) === c).length;
+    const tiles = Array.from({ length: OUTFIT_SLOTS_N }, (_, i) => {
+      const n = i + 1, o = inSlot(c, n);
+      if (!o) return `<button class="slot-tile empty" data-act="add-outfit" data-char="${c}" data-slot="${n}" aria-label="Add ${c} outfit ${n}">${icon('plus')}<span>${n}</span></button>`;
+      const ph = (o.photos || [])[0];
+      return `<button class="slot-tile" data-open-outfit="${o.id}"><div class="thumb tall">${ph ? imgTag(ph, 'thumb', o.name) : icon('shirt')}</div><b>${esc(o.name)}</b><span class="slot-n">${n}</span></button>`;
+    }).join('');
+    return `<section class="char-row"><div class="char-head"><h2>${c}</h2><span>${used} / ${OUTFIT_SLOTS_N}</span></div><div class="slot-grid">${tiles}</div></section>`;
+  }).join('');
+  const others = state.outfits.filter(o => !isSlotted(o));
+  return `${rows}
+    ${others.length ? `<div class="section-label">Other saved outfits</div>
+      <p class="hint" style="margin:-4px 0 10px">Not in a slot. Open one and tap Edit to give it a slot, or delete it.</p>
+      <div class="grid">${others.map(o => outfitCard(o)).join('')}</div>` : ''}`;
 }
 function outfitCard(o) {
   const photos = o.photos || [];
   return `<button class="card" data-open-outfit="${o.id}">
     <div class="thumb tall">${photos[0] ? imgTag(photos[0], 'thumb', o.name) : icon('shirt')}</div>
-    ${o.favourite ? `<span class="fav-badge">${icon('star')}</span>` : ''}
-    ${photos.length > 1 ? `<span class="count-badge">${icon('photos')}${photos.length}</span>` : ''}
     <div class="card-body"><div class="card-title">${esc(o.name)}</div>
-    <div class="card-sub">${esc([o.character, ...(o.tags || [])].filter(Boolean).join(' · '))}</div></div></button>`;
+    <div class="card-sub">${esc(o.character || '')}</div></div></button>`;
 }
 
 /* ================= library (known vehicles & garages from catalog.json) ================= */
@@ -915,18 +937,13 @@ function openOutfit(id) {
     if (!o) { body.innerHTML = sheetHead('Outfit removed'); wireClose(body); return; }
     body.innerHTML = `${sheetHead('Outfit')}
       ${carousel(o.photos, true)}
-      <div class="detail-title"><div><h2>${esc(o.name)}</h2>${o.character ? `<p>${esc(o.character)}</p>` : ''}</div>
-        <button class="star-btn ${o.favourite ? 'on' : ''}" data-fav aria-label="Favourite">${icon(o.favourite ? 'star' : 'starOff')}</button></div>
-      ${o.tags?.length ? `<div class="tags">${o.tags.map(t => `<span class="tag accent">${esc(t)}</span>`).join('')}</div>` : ''}
-      ${(o.pieces || []).length ? `<div class="section-label">Pieces</div><dl class="facts pieces">${o.pieces.map(p => `<dt>${esc(p.slot)}</dt><dd>${esc(p.item)}${p.shop ? `<small>${esc(p.shop)}</small>` : ''}</dd>`).join('')}</dl>` : ''}
-      ${o.notes ? `<div class="section-label">${(o.pieces || []).length ? 'Notes' : 'Pieces & notes'}</div><div class="notes">${esc(o.notes)}</div>` : ''}
+      <div class="detail-title"><div><h2>${esc(o.name)}</h2><p>${esc(isSlotted(o) ? `${charOf(o)} · Slot ${o.slot}` : (o.character || 'Not in a slot'))}</p></div></div>
       <div class="btn-row" style="margin-top:14px"><button class="btn" data-edit>${icon('edit')} Edit</button><button class="btn danger" data-del>${icon('trash')} Delete</button></div>`;
     wireClose(body);
     wireCarousel(body, o.photos);
-    $('[data-fav]', body).onclick = async () => { await db.put('outfits', { ...o, favourite: !o.favourite }); refreshAll(); };
     $('[data-edit]', body).onclick = () => outfitForm(o);
     $('[data-del]', body).onclick = async () => {
-      if (!confirm(`Delete outfit "${o.name}" and its photos?`)) return;
+      if (!confirm(`Delete outfit "${o.name}" and its photo?`)) return;
       await db.del('outfits', o.id);
       await deletePhotos(o.photos);
       await closeSheet();
@@ -1263,33 +1280,48 @@ function garageForm(g = null, preset = null, opts = {}) {
   }, { rebuild: false });
 }
 
-const OUTFIT_SLOTS = ['Hat', 'Glasses', 'Top', 'Legs', 'Shoes', 'Accessories'];
+// Outfit: one photo, a name, and which character and slot it's saved in.
 function outfitForm(o = null, opts = {}) {
+  const at = o && isSlotted(o) ? { character: charOf(o), slot: o.slot }
+    : opts.character ? { character: opts.character, slot: opts.slot }
+    : (firstFreeSlot(o ? charOf(o) : '') || { character: (o && charOf(o)) || 'Jason', slot: 1 });
   openSheet(body => {
     body.innerHTML = formShell(o ? 'Edit outfit' : 'New outfit', `
       ${field('Outfit name *', 'name', o?.name, 'text', 'autocomplete="off" placeholder="The name you saved it as"')}
-      <div class="two">${field('Character', 'character', o ? o.character : (localStorage.getItem('lastCharacter') || ''), 'text', 'autocomplete="off" list="char-list"')}${field('Tags', 'tags', o?.tags?.join(', '), 'text', 'autocomplete="off" placeholder="heist, beach"')}</div>
-      <datalist id="char-list">${[...new Set(['Jason', 'Lucia', ...state.outfits.map(x => x.character).filter(Boolean)])].map(c => `<option value="${esc(c)}">`).join('')}</datalist>
-      <div class="section-label">Pieces</div>
-      <div class="piece-rows">${OUTFIT_SLOTS.map((sl, i) => { const p = (o?.pieces || []).find(x => x.slot === sl) || {}; return `<div class="piece-row"><span>${sl}</span><input name="pi${i}" type="text" autocomplete="off" placeholder="Item" value="${esc(p.item)}" aria-label="${sl} item"><input name="ps${i}" type="text" autocomplete="off" placeholder="Shop (optional)" value="${esc(p.shop)}" aria-label="${sl} shop"></div>`; }).join('')}</div>
-      <label class="field"><span>Notes</span><textarea name="notes" placeholder="Anything else, where to buy…">${esc(o?.notes)}</textarea></label>
-      <label class="toggle"><input type="checkbox" name="favourite" ${o?.favourite ? 'checked' : ''}> Favourite</label>`, o);
+      <div class="field"><span>Character</span><div class="seg char-seg">${CHARS.map(c => `<button type="button" data-c="${c}">${c}</button>`).join('')}</div></div>
+      <div class="field"><span>Slot</span><div class="slot-pick"></div></div>`, o);
     wireClose(body);
-    const picker = photoPicker($('[data-photos]', body), o?.photos, { aspect: 3 / 4, initial: opts.photos });
+    const first = (o?.photos || []).slice(0, 1);
+    const picker = photoPicker($('[data-photos]', body), first, { single: true, aspect: 3 / 4, initial: opts.photos });
     const form = $('form', body);
+    let character = at.character, slot = at.slot;
+    const drawSlots = () => {
+      $('.slot-pick', body).innerHTML = Array.from({ length: OUTFIT_SLOTS_N }, (_, i) => {
+        const n = i + 1, occ = inSlot(character, n);
+        const taken = occ && occ.id !== o?.id;
+        return `<button type="button" class="slot-chip ${n === slot ? 'on' : ''} ${taken ? 'taken' : ''}" data-n="${n}"><b>${n}</b><small>${taken ? esc(occ.name) : 'Empty'}</small></button>`;
+      }).join('');
+      $$('.slot-chip', body).forEach(b => b.onclick = () => { slot = Number(b.dataset.n); drawSlots(); });
+      $$('.char-seg button', body).forEach(b => b.classList.toggle('on', b.dataset.c === character));
+    };
+    $$('.char-seg button', body).forEach(b => b.onclick = () => { character = b.dataset.c; drawSlots(); });
+    drawSlots();
     form.addEventListener('submit', async e => {
       if (!await submitGuard(e, picker, form.name)) return;
-      const fd = new FormData(form);
+      const occ = inSlot(character, slot);
+      const bump = occ && occ.id !== o?.id ? occ : null;
+      if (bump && !confirm(`${character}'s slot ${slot} has "${bump.name}". Replace it? "${bump.name}" moves to Other saved outfits.`)) {
+        const sb = $('button[type=submit]', form); sb.disabled = false; sb.textContent = o ? 'Save changes' : 'Save';
+        return;
+      }
+      const ids = await picker.commit();
       const rec = {
         ...(o || { id: uid(), createdAt: Date.now() }),
-        name: fd.get('name').trim(), character: fd.get('character').trim(),
-        tags: fd.get('tags').split(',').map(t => t.trim()).filter(Boolean),
-        pieces: OUTFIT_SLOTS.map((slot, i) => ({ slot, item: fd.get('pi' + i).trim(), shop: fd.get('ps' + i).trim() })).filter(p => p.item || p.shop),
-        notes: fd.get('notes').trim(), favourite: fd.get('favourite') === 'on', updatedAt: Date.now(),
+        name: form.name.value.trim(), character, slot, updatedAt: Date.now(),
+        photos: [...ids, ...(o?.photos || []).slice(1)],
       };
-      rec.photos = await picker.commit();
+      if (bump) await db.put('outfits', { ...bump, slot: 0, updatedAt: Date.now() });
       await db.put('outfits', rec);
-      if (rec.character) localStorage.setItem('lastCharacter', rec.character);
       await closeSheet();
       await refreshAll();
       toast(o ? 'Outfit updated' : 'Outfit saved');
@@ -1474,13 +1506,12 @@ function openSettings() {
 
 /* ================= global wiring ================= */
 document.addEventListener('click', e => {
-  const t = e.target.closest('[data-open-vehicle],[data-open-garage],[data-open-outfit],[data-filter],[data-cfilter],[data-act],[data-lib-v],[data-lib-g],[data-lib-kind],[data-lib-cls],[data-lib-show]');
+  const t = e.target.closest('[data-open-vehicle],[data-open-garage],[data-open-outfit],[data-filter],[data-act],[data-lib-v],[data-lib-g],[data-lib-kind],[data-lib-cls],[data-lib-show]');
   // Sheets wire their own buttons; this only handles the main screen.
   if (!t || !t.closest('#view')) return;
   if (t.dataset.openVehicle) openVehicle(t.dataset.openVehicle);
   else if (t.dataset.openGarage) openGarage(t.dataset.openGarage);
   else if (t.dataset.openOutfit) openOutfit(t.dataset.openOutfit);
-  else if (t.dataset.cfilter) { state.charFilter = t.dataset.cfilter; renderView(); }
   else if (t.dataset.filter) { state.garageFilter = t.dataset.filter; renderView(); }
   else if (t.dataset.act === 'backup-now') exportBackup();
   else if (t.dataset.act === 'backup-later') { localStorage.setItem('backupSnoozeUntil', String(Date.now() + 3 * DAY)); renderView(); }
@@ -1489,7 +1520,7 @@ document.addEventListener('click', e => {
   else if (t.dataset.act === 'quick-garages') openQuickAddGarages();
   else if (t.dataset.act === 'garage-map') openGarageMap();
   else if (t.dataset.act === 'toggle-locked') { state.showLocked = !state.showLocked; renderView(); }
-  else if (t.dataset.act === 'add-outfit') outfitForm();
+  else if (t.dataset.act === 'add-outfit') outfitForm(null, t.dataset.char ? { character: t.dataset.char, slot: Number(t.dataset.slot) } : {});
   else if (t.dataset.libV) openLibraryVehicle(Number(t.dataset.libV));
   else if (t.dataset.libG) openLibraryGarage(Number(t.dataset.libG));
   else if (t.dataset.libKind) { state.lib.kind = t.dataset.libKind; state.q.library = ''; if (state.lib.show === 'wishlist') state.lib.show = 'all'; renderView(); }
@@ -1525,6 +1556,7 @@ cam.addEventListener('change', async () => {
 });
 $('#fab').addEventListener('click', () => {
   if (state.tab === 'vehicles') cam.click();
+  else if (state.tab === 'outfits' && !firstFreeSlot()) toast('All 10 outfit slots are full. Open one to replace it.');
   else ({ garages: openQuickAddGarages, outfits: () => outfitForm() })[state.tab]?.();
 });
 $('#settingsBtn').addEventListener('click', openSettings);
