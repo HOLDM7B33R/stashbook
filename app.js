@@ -1,4 +1,5 @@
 import { db, uid } from './db.js';
+import * as P from './profiles.js';
 
 /* ================= helpers ================= */
 const $ = (s, r = document) => r.querySelector(s);
@@ -48,7 +49,7 @@ const state = {
   garageFilter: 'all',
   charFilter: 'all',
   lib: { kind: 'vehicles', cls: 'all', show: 'all' },
-  chapter: Number(localStorage.getItem('chapter')) || 0,
+  chapter: Number(localStorage.getItem(P.pk('chapter'))) || 0,
   showLocked: false,
   catalog: { vehicles: [], garages: [] },
   sort: localStorage.getItem('sort') || 'recent',
@@ -202,8 +203,8 @@ const DAY = 86400000;
 function backupBanner() {
   const all = [...state.garages, ...state.vehicles, ...state.outfits];
   if (all.length < 3) return '';
-  const last = Number(localStorage.getItem('lastBackupAt')) || 0;
-  if (Date.now() < (Number(localStorage.getItem('backupSnoozeUntil')) || 0)) return '';
+  const last = Number(localStorage.getItem(P.pk('lastBackupAt'))) || 0;
+  if (Date.now() < (Number(localStorage.getItem(P.pk('backupSnoozeUntil'))) || 0)) return '';
   if (last && Date.now() - last < 14 * DAY) return '';
   const newest = Math.max(...all.map(r => Math.max(Number(r.createdAt) || 0, Number(r.updatedAt) || 0)));
   if (last && newest <= last) return '';
@@ -399,7 +400,7 @@ function openChapterPicker() {
     wireClose(body);
     $$('[data-ch]', body).forEach(b => b.addEventListener('click', async () => {
       state.chapter = Number(b.dataset.ch);
-      localStorage.setItem('chapter', String(state.chapter));
+      localStorage.setItem(P.pk('chapter'), String(state.chapter));
       state.showLocked = false;
       await closeSheet();
       await refreshAll();
@@ -775,7 +776,7 @@ async function moveVehicle(v, toId) {
   if (!g) return;
   if (!isFull(g, v.id)) {
     await db.put('vehicles', { ...v, garageId: toId, updatedAt: now });
-    localStorage.setItem('lastGarageId', toId);
+    localStorage.setItem(P.pk('lastGarageId'), toId);
     await refreshAll(); toast(`Moved to ${g.name}`); return;
   }
   const occ = vehiclesIn(toId).filter(o => o.id !== v.id);
@@ -784,7 +785,7 @@ async function moveVehicle(v, toId) {
   const from = garageById(v.garageId);
   if (!confirm(`${g.name} is full. Swap "${v.name}" with "${out.name}"?\n\n"${out.name}" will go to ${from ? from.name : 'No garage'}.`)) return;
   await db.putMany('vehicles', [{ ...v, garageId: toId, updatedAt: now }, { ...out, garageId: from ? from.id : '', updatedAt: now }]);
-  localStorage.setItem('lastGarageId', toId);
+  localStorage.setItem(P.pk('lastGarageId'), toId);
   await refreshAll(); toast(`Swapped with ${out.name}`);
 }
 
@@ -1151,7 +1152,7 @@ async function submitGuard(e, picker, nameInput) {
 // opts: { photos: [photoObj from processImage], openPicker: true to open the library picker on top }.
 function lastGarageDefault() {
   const free = g => { const cap = Number(g.capacity) || 0; return !cap || vehiclesIn(g.id).length < cap; };
-  const last = garageById(localStorage.getItem('lastGarageId'));
+  const last = garageById(localStorage.getItem(P.pk('lastGarageId')));
   if (last && free(last)) return last.id;
   return state.garages.find(free)?.id || '';
 }
@@ -1160,7 +1161,7 @@ function vehicleForm(v = null, presetGarage = '', preset = null, opts = {}) {
   const s = openSheet(body => {
     const b = v || { ...(preset || {}) };
     const gid = v ? v.garageId : (presetGarage || lastGarageDefault());
-    if (!v && !b.vclass) { const lc = localStorage.getItem('lastVclass'); if (lc) b.vclass = lc; }
+    if (!v && !b.vclass) { const lc = localStorage.getItem(P.pk('lastVclass')); if (lc) b.vclass = lc; }
     const classes = b.vclass && !VEHICLE_CLASSES.includes(b.vclass) ? [...VEHICLE_CLASSES, b.vclass] : VEHICLE_CLASSES;
     body.innerHTML = formShell(v ? 'Edit vehicle' : 'New vehicle', `
       <button type="button" class="btn block lib-pick" data-pick>${icon('book')} Pick model from library</button>
@@ -1212,8 +1213,8 @@ function vehicleForm(v = null, presetGarage = '', preset = null, opts = {}) {
       const wl = state.wishlist.find(w => w.id === vKey(rec.make, rec.model));
       const ticked = !!wl && !v;
       if (ticked) await db.del('wishlist', wl.id);
-      if (rec.garageId) localStorage.setItem('lastGarageId', rec.garageId);
-      if (rec.vclass) localStorage.setItem('lastVclass', rec.vclass);
+      if (rec.garageId) localStorage.setItem(P.pk('lastGarageId'), rec.garageId);
+      if (rec.vclass) localStorage.setItem(P.pk('lastVclass'), rec.vclass);
       await closeSheet();
       await refreshAll();
       toast(ticked ? 'Ticked off your wishlist' : v ? 'Vehicle updated' : 'Vehicle registered');
@@ -1268,7 +1269,7 @@ function outfitForm(o = null, opts = {}) {
   openSheet(body => {
     body.innerHTML = formShell(o ? 'Edit outfit' : 'New outfit', `
       ${field('Outfit name *', 'name', o?.name, 'text', 'autocomplete="off" placeholder="The name you saved it as"')}
-      <div class="two">${field('Character', 'character', o ? o.character : (localStorage.getItem('lastCharacter') || ''), 'text', 'autocomplete="off" list="char-list"')}${field('Tags', 'tags', o?.tags?.join(', '), 'text', 'autocomplete="off" placeholder="heist, beach"')}</div>
+      <div class="two">${field('Character', 'character', o ? o.character : (localStorage.getItem(P.pk('lastCharacter')) || ''), 'text', 'autocomplete="off" list="char-list"')}${field('Tags', 'tags', o?.tags?.join(', '), 'text', 'autocomplete="off" placeholder="heist, beach"')}</div>
       <datalist id="char-list">${[...new Set(['Jason', 'Lucia', ...state.outfits.map(x => x.character).filter(Boolean)])].map(c => `<option value="${esc(c)}">`).join('')}</datalist>
       <div class="section-label">Pieces</div>
       <div class="piece-rows">${OUTFIT_SLOTS.map((sl, i) => { const p = (o?.pieces || []).find(x => x.slot === sl) || {}; return `<div class="piece-row"><span>${sl}</span><input name="pi${i}" type="text" autocomplete="off" placeholder="Item" value="${esc(p.item)}" aria-label="${sl} item"><input name="ps${i}" type="text" autocomplete="off" placeholder="Shop (optional)" value="${esc(p.shop)}" aria-label="${sl} shop"></div>`; }).join('')}</div>
@@ -1289,7 +1290,7 @@ function outfitForm(o = null, opts = {}) {
       };
       rec.photos = await picker.commit();
       await db.put('outfits', rec);
-      if (rec.character) localStorage.setItem('lastCharacter', rec.character);
+      if (rec.character) localStorage.setItem(P.pk('lastCharacter'), rec.character);
       await closeSheet();
       await refreshAll();
       toast(o ? 'Outfit updated' : 'Outfit saved');
@@ -1297,12 +1298,147 @@ function outfitForm(o = null, opts = {}) {
   }, { rebuild: false });
 }
 
+
+/* ================= profiles ================= */
+const initials = name => (name.trim().split(/\s+/).map(w => w[0]).join('').slice(0, 2) || '?').toUpperCase();
+function renderProfileBtn() {
+  const b = $('#profileBtn');
+  const multi = P.profiles().length > 1;
+  b.hidden = !multi;
+  if (multi) { b.textContent = initials(P.currentProfile().name); b.title = 'Playing as ' + P.currentProfile().name; }
+}
+
+// Full-screen "Who's playing?" picker. Resolves once the current profile is unlocked;
+// picking a different profile reloads the page onto that profile's data.
+function showGate() {
+  return new Promise(resolve => {
+    const gate = document.createElement('div');
+    gate.className = 'gate';
+    document.body.append(gate);
+    document.body.style.overflow = 'hidden';
+    const done = () => { gate.remove(); document.body.style.overflow = ''; P.markUnlocked(); resolve(); };
+    const pick = () => {
+      gate.innerHTML = `<div class="gate-box"><img src="icons/icon.svg" alt="" width="56" height="56"><h2>Who's playing?</h2>
+        <div class="gate-list">${P.profiles().map(p => `<button class="gate-p" data-id="${esc(p.id)}"><span class="avatar">${esc(initials(p.name))}</span><b>${esc(p.name)}</b>${p.pin ? '<small>PIN</small>' : ''}</button>`).join('')}</div>
+        <p class="hint">Each player's garages, vehicles and outfits are kept separate on this phone.</p></div>`;
+      $$('.gate-p', gate).forEach(b => b.onclick = () => {
+        const p = P.profiles().find(x => x.id === b.dataset.id);
+        if (p.pin) askPin(p); else open(p);
+      });
+    };
+    const open = p => p.id === P.currentProfile().id ? done() : P.switchTo(p.id);
+    const askPin = p => {
+      gate.innerHTML = `<div class="gate-box"><span class="avatar big">${esc(initials(p.name))}</span><h2>${esc(p.name)}</h2>
+        <form class="pin-form"><input name="pin" type="password" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="PIN" aria-label="PIN" required>
+        <button class="btn primary block" type="submit">Unlock</button></form>
+        <button class="btn block" data-back style="margin-top:8px">Back</button><p class="pin-err" role="alert"></p></div>`;
+      const f = $('form', gate);
+      setTimeout(() => f.pin.focus(), 50);
+      $('[data-back]', gate).onclick = pick;
+      f.onsubmit = async e => {
+        e.preventDefault();
+        if (await P.checkPin(p, f.pin.value)) open(p);
+        else { $('.pin-err', gate).textContent = 'Wrong PIN'; f.pin.value = ''; f.pin.focus(); }
+      };
+    };
+    pick();
+  });
+}
+// Lock again if a PIN-protected app was in the background for a while.
+{
+  let hiddenAt = 0;
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) hiddenAt = Date.now();
+    else if (hiddenAt && Date.now() - hiddenAt > 5 * 60 * 1000 && P.profiles().some(p => p.pin)) { P.lock(); location.reload(); }
+  });
+}
+
+// Small one-field form in a sheet. Resolves to the text, or null if closed.
+function askText({ title, label, value = '', hint = '', pin = false, okLabel = 'Save' }) {
+  return new Promise(resolve => {
+    let answered = false;
+    const s = openSheet(body => {
+      body.innerHTML = `${sheetHead(title)}${hint ? `<p class="hint" style="margin:-4px 0 12px">${esc(hint)}</p>` : ''}
+        <form><label class="field"><span>${esc(label)}</span><input name="v" value="${esc(value)}" maxlength="${pin ? 8 : 30}" autocomplete="off" required
+          ${pin ? 'type="password" inputmode="numeric" pattern="[0-9]{4,8}" title="4 to 8 digits"' : 'type="text"'}></label>
+        <button class="btn primary block" type="submit">${esc(okLabel)}</button></form>`;
+      wireClose(body);
+      setTimeout(() => $('input', body).focus(), 300);
+      $('form', body).onsubmit = async e => { e.preventDefault(); answered = true; const v = e.target.v.value.trim(); await closeSheet(); resolve(v); };
+    }, { rebuild: false });
+    s.onClose = () => { if (!answered) resolve(null); };
+  });
+}
+
+function profileSettings() {
+  const cur = P.currentProfile(), list = P.profiles();
+  return `<div class="section-label">Profile</div>
+    <div class="setting-row"><div>Playing as <b>${esc(cur.name)}</b><small>${list.length > 1 ? `${list.length} profiles on this phone` : 'Add a profile for anyone else who uses this phone'}</small></div>
+      <button class="btn" data-p-rename>Rename</button></div>
+    <div class="setting-row"><div>PIN<small>${cur.pin ? 'On: needed to open this profile' : 'Off'}</small></div>
+      <button class="btn" data-p-pin>${cur.pin ? 'Change' : 'Set PIN'}</button>${cur.pin ? '<button class="btn" data-p-nopin>Remove</button>' : ''}</div>
+    <div class="btn-row" style="margin-bottom:6px">${list.length > 1 ? '<button class="btn" data-p-switch>Switch profile</button>' : ''}<button class="btn" data-p-add>${icon('plus')} Add profile</button></div>
+    ${list.length > 1 ? '<button class="btn danger block" data-p-del style="margin-top:4px">Delete this profile</button>' : ''}
+    <p class="hint" style="margin:8px 0 0">Profiles keep each player's stuff apart on this phone. A PIN stops casual snooping; it isn't encryption. Backups are per profile.</p>`;
+}
+function wireProfileSettings(body) {
+  const cur = P.currentProfile();
+  const update = fn => { P.saveProfiles(P.profiles().map(p => p.id === cur.id ? fn(p) : p)); renderProfileBtn(); refreshAll(); };
+  $('[data-p-rename]', body).onclick = async () => {
+    const v = await askText({ title: 'Rename profile', label: 'Name', value: cur.name });
+    if (v) update(p => ({ ...p, name: v }));
+  };
+  $('[data-p-pin]', body).onclick = async () => {
+    const a = await askText({ title: cur.pin ? 'Change PIN' : 'Set a PIN', label: 'New PIN (4 to 8 digits)', pin: true, hint: 'If you forget it, someone on this phone can remove the profile, but the data in it is lost.' });
+    if (!a) return;
+    const b = await askText({ title: 'Confirm PIN', label: 'Type it again', pin: true });
+    if (b === null) return;
+    if (a !== b) return toast("PINs didn't match");
+    const pin = await P.makePin(a);
+    update(p => ({ ...p, pin }));
+    P.markUnlocked();
+    toast('PIN set');
+  };
+  $('[data-p-nopin]', body)?.addEventListener('click', async () => {
+    const v = await askText({ title: 'Remove PIN', label: 'Current PIN', pin: true, okLabel: 'Remove PIN' });
+    if (v === null) return;
+    if (!(await P.checkPin(cur, v))) return toast('Wrong PIN');
+    update(p => { const { pin, ...rest } = p; return rest; });
+    toast('PIN removed');
+  });
+  $('[data-p-switch]', body)?.addEventListener('click', async () => { await closeSheet(); P.lock(); location.reload(); });
+  $('[data-p-add]', body).onclick = async () => {
+    const v = await askText({ title: 'Add profile', label: 'Name', hint: 'The new profile starts empty. You can switch back any time.', okLabel: 'Add and switch' });
+    if (!v) return;
+    let list = P.profiles();
+    if (!localStorage.getItem('profiles')) P.saveProfiles(list);
+    const id = uid().slice(0, 12);
+    P.saveProfiles([...list, { id, name: v }]);
+    P.switchTo(id);
+  };
+  $('[data-p-del]', body)?.addEventListener('click', async () => {
+    if (cur.pin) {
+      const v = await askText({ title: 'Delete profile', label: 'PIN', pin: true, okLabel: 'Continue' });
+      if (v === null) return;
+      if (!(await P.checkPin(cur, v))) return toast('Wrong PIN');
+    }
+    if (!confirm(`Delete the profile "${cur.name}" and everything in it (garages, vehicles, outfits, photos)? This can't be undone. Export a backup first if you might want it back.`)) return;
+    const rest = P.profiles().filter(p => p.id !== cur.id);
+    P.saveProfiles(rest);
+    indexedDB.deleteDatabase(P.dbNameFor(cur.id));
+    for (const k of Object.keys(localStorage)) if (k.endsWith('@' + cur.id)) localStorage.removeItem(k);
+    P.lock();
+    localStorage.setItem('currentProfile', rest[0].id);
+    location.reload();
+  });
+}
+
 /* ================= settings & backup ================= */
 const blobToDataURL = b => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(b); });
 
 async function exportBackup() {
   const ok = await doExport();
-  if (ok) { localStorage.setItem('lastBackupAt', String(Date.now())); localStorage.removeItem('backupSnoozeUntil'); renderView(); }
+  if (ok) { localStorage.setItem(P.pk('lastBackupAt'), String(Date.now())); localStorage.removeItem(P.pk('backupSnoozeUntil')); renderView(); }
   return ok;
 }
 async function doExport() {
@@ -1310,10 +1446,12 @@ async function doExport() {
   const photos = await db.all('photos');
   const data = {
     app: 'stashbook', version: 1, exportedAt: new Date().toISOString(),
-    garages: state.garages, vehicles: state.vehicles, outfits: state.outfits, wishlist: state.wishlist,
+    profile: P.currentProfile().name,
+    garages: state.garages, vehicles: [...state.vehicles, ...state.sold], outfits: state.outfits, wishlist: state.wishlist,
     photos: await Promise.all(photos.map(async p => ({ id: p.id, createdAt: p.createdAt, full: await blobToDataURL(p.full), thumb: await blobToDataURL(p.thumb) }))),
   };
-  const name = `stashbook-backup-${new Date().toISOString().slice(0, 10)}.json`;
+  const who = P.profiles().length > 1 ? '-' + (P.currentProfile().name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'profile') : '';
+  const name = `stashbook-backup${who}-${new Date().toISOString().slice(0, 10)}.json`;
   const file = new File([JSON.stringify(data)], name, { type: 'application/json' });
   if (navigator.canShare?.({ files: [file] })) {
     try { await navigator.share({ files: [file], title: 'Stashbook backup' }); return true; }
@@ -1359,12 +1497,13 @@ function openSettings() {
     const persisted = await navigator.storage?.persisted?.().catch(() => false);
     const mb = b => (b / 1048576).toFixed(1) + ' MB';
     const photoCount = (await db.all('photos')).length;
-    const lastBk = Number(localStorage.getItem('lastBackupAt')) || 0;
+    const lastBk = Number(localStorage.getItem(P.pk('lastBackupAt'))) || 0;
     body.innerHTML = `${sheetHead('Settings & backup')}
       <div class="setting-row"><div>Saved on this device<small>${state.garages.length} garages · ${state.vehicles.length} vehicles · ${state.outfits.length} outfits · ${photoCount} photos</small></div></div>
       ${est ? `<div class="setting-row"><div>Storage used<small>${mb(est.usage || 0)} of about ${mb(est.quota || 0)} available</small></div></div>` : ''}
       <div class="setting-row"><div>Protected storage<small>${persisted ? 'On: the phone will not clear your data to free space.' : 'Off: the phone may clear data if it runs very low on space.'}</small></div>
         ${persisted ? '' : '<button class="btn" data-persist>Turn on</button>'}</div>
+      ${profileSettings()}
       <div class="section-label">Backup</div>
       <p class="hint" style="margin:0 0 12px">Everything is stored only on this phone. Export a backup now and then, or before you switch phones or clear browser data. Tip: Export, then Share and pick Drive to save it to Google Drive.</p>
       <p class="hint" style="margin:0 0 12px">Last backup: ${lastBk ? esc(new Date(lastBk).toLocaleString()) : 'never'}</p>
@@ -1378,6 +1517,7 @@ function openSettings() {
       <p class="hint" style="margin-top:18px">Tip: install Stashbook, then share screenshots to it from your gallery.</p>
       <p class="hint" style="margin-top:10px">Stashbook is a fan-made personal log. Not affiliated with any game publisher.</p>`;
     wireClose(body);
+    wireProfileSettings(body);
     $('[data-export]', body).onclick = async () => { if (await exportBackup()) closeSheet(); };
     $('[data-import]', body).onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) importBackup(f); };
     $('[data-persist]', body)?.addEventListener('click', async () => {
@@ -1399,7 +1539,7 @@ document.addEventListener('click', e => {
   else if (t.dataset.cfilter) { state.charFilter = t.dataset.cfilter; renderView(); }
   else if (t.dataset.filter) { state.garageFilter = t.dataset.filter; renderView(); }
   else if (t.dataset.act === 'backup-now') exportBackup();
-  else if (t.dataset.act === 'backup-later') { localStorage.setItem('backupSnoozeUntil', String(Date.now() + 3 * DAY)); renderView(); }
+  else if (t.dataset.act === 'backup-later') { localStorage.setItem(P.pk('backupSnoozeUntil'), String(Date.now() + 3 * DAY)); renderView(); }
   else if (t.dataset.act === 'add-vehicle') vehicleForm();
   else if (t.dataset.act === 'add-garage') garageForm();
   else if (t.dataset.act === 'quick-garages') openQuickAddGarages();
@@ -1444,6 +1584,7 @@ $('#fab').addEventListener('click', () => {
   else ({ garages: openQuickAddGarages, outfits: () => outfitForm() })[state.tab]?.();
 });
 $('#settingsBtn').addEventListener('click', openSettings);
+$('#profileBtn').addEventListener('click', openSettings);
 $('#chapterBtn').addEventListener('click', openChapterPicker);
 
 /* ================= photos shared into the app (Web Share Target) ================= */
@@ -1487,6 +1628,9 @@ async function handleShare() {
 }
 
 (async () => {
+  if (P.needsGate() && !P.isUnlocked()) await showGate();
+  else P.markUnlocked();
+  renderProfileBtn();
   await Promise.all([load(), loadCatalog()]);
   renderView();
   if (new URLSearchParams(location.search).has('share')) handleShare();
