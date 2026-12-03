@@ -143,6 +143,7 @@ function closeSheet() {
 window.addEventListener('popstate', () => {
   const s = sheets.pop();
   if (s) {
+    s.onClose?.();
     s.wrap.classList.remove('open');
     setTimeout(() => s.wrap.remove(), 280);
   }
@@ -611,24 +612,105 @@ async function deletePhotos(ids = []) {
   await db.delMany('photos', ids);
 }
 
+/* ================= crop screen ================= */
+// Lets you drag a frame (in the card's shape) over the part of the photo you want.
+// Resolves with the cropped image as a Blob, or null to keep the whole photo.
+function openCropper(blob, aspect = 4 / 3) {
+  return new Promise(resolve => {
+    let done = false;
+    const finish = v => { if (!done) { done = true; resolve(v); } };
+    const url = URL.createObjectURL(blob);
+    const s = openSheet(body => {
+      body.innerHTML = `${sheetHead('Frame the photo')}
+        <p class="hint" style="margin:-6px 0 10px">Drag the box over the ${aspect < 1 ? 'outfit' : 'vehicle'}. Use the slider to zoom in.</p>
+        <div class="crop-stage"><img alt="" draggable="false"><div class="crop-frame"></div></div>
+        <label class="crop-zoom"><span>Zoom</span><input type="range" min="0" max="100" value="0"></label>
+        <div class="btn-row"><button class="btn" data-skip>Keep whole photo</button><button class="btn primary" data-ok>${icon('check')} Use this</button></div>`;
+      wireClose(body);
+      const stage = $('.crop-stage', body), img = $('img', stage), frame = $('.crop-frame', stage), zoom = $('input[type=range]', body);
+      let box = null; // frame in displayed pixels: x, y, w, h
+      const fit = () => {
+        const W = img.clientWidth, H = img.clientHeight;
+        const maxW = Math.min(W, H * aspect);
+        const k = 1 - (Number(zoom.value) / 100) * 0.7; // zoom slider shrinks the frame down to 30%
+        const w = maxW * k, h = w / aspect;
+        const cx = box ? box.x + box.w / 2 : W / 2, cy = box ? box.y + box.h / 2 : H / 2;
+        box = { w, h, x: cx - w / 2, y: cy - h / 2 };
+        place();
+      };
+      const place = () => {
+        const W = img.clientWidth, H = img.clientHeight;
+        box.x = Math.max(0, Math.min(W - box.w, box.x));
+        box.y = Math.max(0, Math.min(H - box.h, box.y));
+        Object.assign(frame.style, { left: box.x + 'px', top: box.y + 'px', width: box.w + 'px', height: box.h + 'px' });
+      };
+      img.onload = fit;
+      img.src = url;
+      zoom.addEventListener('input', fit);
+      let drag = null;
+      stage.addEventListener('pointerdown', e => {
+        if (!box) return;
+        stage.setPointerCapture(e.pointerId);
+        const r = stage.getBoundingClientRect();
+        const px = e.clientX - r.left, py = e.clientY - r.top;
+        // Tapping outside the box jumps it there; dragging moves it.
+        if (px < box.x || px > box.x + box.w || py < box.y || py > box.y + box.h) { box.x = px - box.w / 2; box.y = py - box.h / 2; place(); }
+        drag = { x: e.clientX, y: e.clientY, bx: box.x, by: box.y };
+      });
+      stage.addEventListener('pointermove', e => {
+        if (!drag) return;
+        box.x = drag.bx + e.clientX - drag.x;
+        box.y = drag.by + e.clientY - drag.y;
+        place();
+      });
+      const end = () => { drag = null; };
+      stage.addEventListener('pointerup', end);
+      stage.addEventListener('pointercancel', end);
+      $('[data-skip]', body).onclick = () => { finish(null); closeSheet(); };
+      $('[data-ok]', body).onclick = async e => {
+        e.currentTarget.disabled = true;
+        try {
+          const bmp = await loadBitmap(blob);
+          const k = bmp.width / img.clientWidth;
+          const sw = box.w * k, sh = box.h * k;
+          const out = Math.min(1, 1800 / Math.max(sw, sh));
+          const c = document.createElement('canvas');
+          c.width = Math.round(sw * out); c.height = Math.round(sh * out);
+          const ctx = c.getContext('2d');
+          ctx.imageSmoothingQuality = 'high';
+          ctx.drawImage(bmp, box.x * k, box.y * k, sw, sh, 0, 0, c.width, c.height);
+          bmp.close?.();
+          finish(await new Promise(r => c.toBlob(r, 'image/jpeg', 0.92)));
+        } catch (err) { console.error(err); toast('Could not crop that photo'); finish(null); }
+        closeSheet();
+      };
+    }, { rebuild: false });
+    s.onClose = () => { URL.revokeObjectURL(url); finish(null); };
+  });
+}
+
 /* ================= photo picker (camera or gallery) ================= */
 // Keeps existing photo ids plus new, not yet saved photos. First photo is the cover.
-function photoPicker(container, existing = [], { max = 12, single = false } = {}) {
+// aspect: shape of the card the photo is shown in (4:3 vehicles and garages, 3:4 outfits).
+function photoPicker(container, existing = [], { max = 12, single = false, aspect = 4 / 3 } = {}) {
   let items = existing.filter(Boolean).map(id => ({ id, saved: true }));
   const removed = [];
   let busy = 0;
   let pending = Promise.resolve();
+  const queue = job => (pending = pending.then(job).catch(e => console.error(e)));
   container.innerHTML = `<div class="photo-picker">
       <div class="photo-strip"></div>
+      <p class="hint photo-hint hidden">Tap a photo to re-frame it.</p>
       <div class="btn-row">
-        <label class="btn">${icon('camera')} Take photo<input type="file" accept="image/*" capture="environment" hidden></label>
+        <label class="btn">${icon('camera')} Take photo<input type="file" accept="image/*" capture="environment" hidden data-camera></label>
         <label class="btn">${icon('image')} ${single ? 'Choose' : 'From gallery'}<input type="file" accept="image/*" ${single ? '' : 'multiple'} hidden></label>
       </div></div>`;
   const strip = $('.photo-strip', container);
 
   async function draw() {
+    $('.photo-hint', container).classList.toggle('hidden', !items.some(it => !it.busy));
     strip.innerHTML = items.map((it, i) => `<div class="ph ${i ? '' : 'first'} ${it.busy ? 'busy' : ''}" data-i="${i}">
-        <img alt="">${it.busy ? '' : `<button type="button" class="x" aria-label="Remove photo">${icon('x')}</button>
+        <img alt="" ${it.busy ? '' : 'data-crop'}>${it.busy ? '' : `<button type="button" class="x" aria-label="Remove photo">${icon('x')}</button>
         ${single ? '' : `<button type="button" class="cover" aria-label="Make cover photo">${icon('star')}</button>`}`}</div>`).join('');
     for (const [i, it] of items.entries()) {
       const img = $(`[data-i="${i}"] img`, strip);
@@ -646,6 +728,26 @@ function photoPicker(container, existing = [], { max = 12, single = false } = {}
       items.unshift(...items.splice(i, 1));
       draw();
     });
+    $$('img[data-crop]', strip).forEach(img => img.onclick = () => recrop(items[Number(img.closest('.ph').dataset.i)]));
+  }
+
+  // Re-frame a photo that is already in the list (saved or not).
+  function recrop(it) {
+    if (!it || it.busy) return;
+    queue(async () => {
+      const source = it.saved ? (await db.get('photos', it.id))?.full : it.photo.full;
+      if (!source) return;
+      const cropped = await openCropper(source, aspect);
+      if (!cropped) return;
+      it.busy = true; busy++; draw();
+      try {
+        const photo = await processImage(cropped);
+        if (it.saved) { removed.push(it.id); it.saved = false; delete it.id; }
+        if (it.url) { URL.revokeObjectURL(it.url); delete it.url; }
+        it.photo = photo;
+      } catch (e) { console.error(e); toast('Could not crop that photo'); }
+      it.busy = false; busy--; draw();
+    });
   }
 
   $$('input[type=file]', container).forEach(input => input.addEventListener('change', () => {
@@ -660,11 +762,15 @@ function photoPicker(container, existing = [], { max = 12, single = false } = {}
       items.push(it); busy++;
       return it;
     });
+    // One photo (e.g. straight from the camera): offer the crop screen right away.
+    const askCrop = queued.length === 1;
     draw();
-    pending = pending.then(async () => {
+    queue(async () => {
       for (const it of queued) {
-        try { it.photo = await processImage(it.file); }
-        catch (e) { console.error(e); items.splice(items.indexOf(it), 1); toast('Could not read that image'); }
+        try {
+          const cropped = askCrop ? await openCropper(it.file, aspect) : null;
+          it.photo = await processImage(cropped || it.file);
+        } catch (e) { console.error(e); items.splice(items.indexOf(it), 1); toast('Could not read that image'); }
         it.busy = false; delete it.file; busy--; draw();
       }
     });
@@ -676,7 +782,7 @@ function photoPicker(container, existing = [], { max = 12, single = false } = {}
     ready: () => pending,
     // Writes new photos to storage, deletes removed ones, returns the ordered id list.
     async commit() {
-      const fresh = items.filter(it => it.photo);
+      const fresh = items.filter(it => it.photo && !it.saved);
       if (fresh.length) await db.putMany('photos', fresh.map(it => it.photo));
       await deletePhotos(removed);
       return items.map(it => it.saved ? it.id : it.photo.id);
@@ -806,7 +912,7 @@ function outfitForm(o = null) {
       <label class="field"><span>Pieces & notes</span><textarea name="notes" placeholder="Top, legs, shoes, hat, where to buy…">${esc(o?.notes)}</textarea></label>
       <label class="toggle"><input type="checkbox" name="favourite" ${o?.favourite ? 'checked' : ''}> Favourite</label>`, o);
     wireClose(body);
-    const picker = photoPicker($('[data-photos]', body), o?.photos);
+    const picker = photoPicker($('[data-photos]', body), o?.photos, { aspect: 3 / 4 });
     const form = $('form', body);
     form.addEventListener('submit', async e => {
       if (!await submitGuard(e, picker, form.name)) return;
