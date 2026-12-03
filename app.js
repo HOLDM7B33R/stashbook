@@ -228,6 +228,7 @@ function viewGarages() {
       <div class="stat"><strong>${total ? Math.max(0, total - used) : '–'}</strong><span>Free spaces</span></div>
     </div>
     ${parkingCard()}
+    <button class="btn block map-btn" data-act="garage-map">${icon('pin')} Garage map</button>
     ${searchBar('Search garages')}
     <div class="list">${list.map(g => garageRow(g)).join('') || '<p class="empty">No matches.</p>'}</div>`;
 }
@@ -334,7 +335,7 @@ function outfitCard(o) {
 async function loadCatalog() {
   try {
     const c = await (await fetch('catalog.json', { cache: 'no-cache' })).json();
-    state.catalog = { ...c, vehicles: (c.vehicles || []).map(([make, model, vclass, page]) => [make || '', model, vclass || '', page || '']), garages: c.garages || [] };
+    state.catalog = { ...c, vehicles: (c.vehicles || []).map(([make, model, vclass, page]) => [make || '', model, vclass || '', page || '']), garages: (c.garages || []).slice().sort((a, b) => (a.chapter || 99) - (b.chapter || 99) || a.name.localeCompare(b.name)) };
   } catch (e) { console.warn('catalog', e); }
 }
 const vKey = (make, model) => norm(make).trim() + '|' + norm(model).trim();
@@ -402,9 +403,18 @@ function libVehicleRow(it, i) {
 function libGarageRow(it, i) {
   const meta = [it.area || it.region, it.spaces ? `${it.spaces} space${it.spaces > 1 ? 's' : ''}` : '', it.price ? money(it.price) : isFreeGarage(it) ? 'Free' : ''].filter(Boolean).join(' · ');
   return `<button class="lib-row ${lockedFor(it) ? 'is-locked' : ''}" data-lib-g="${i}"><div class="lib-main"><b>${esc(it.name)}</b><small>${esc(meta)}</small></div>
-    ${chapterTag(it)}<span class="tag">${esc(it.type)}</span>${ownedGarages(it).length ? `<span class="owned" title="Owned">${icon('check')}</span>` : ''}</button>`;
+    ${lockedFor(it) ? chapterTag(it) : ''}<span class="tag">${esc(it.type)}</span>${ownedGarages(it).length ? `<span class="owned" title="Owned">${icon('check')}</span>` : ''}</button>`;
 }
-const libRows = (kind, list) => list.map(([it, i]) => kind === 'vehicles' ? libVehicleRow(it, i) : libGarageRow(it, i)).join('');
+const libRows = (kind, list) => kind === 'vehicles' ? list.map(([it, i]) => libVehicleRow(it, i)).join('') : withChapterHeads(list, libGarageRow);
+// Garages are sorted by chapter; put a small heading above each chapter's group.
+function withChapterHeads(list, row) {
+  let last;
+  return list.map(([it, i]) => {
+    const head = it.chapter !== last ? `<div class="ch-head">${it.chapter ? `Chapter ${it.chapter}` : 'Side activities'}</div>` : '';
+    last = it.chapter;
+    return head + row(it, i);
+  }).join('');
+}
 const classChips = cls => {
   const classes = [...new Set(state.catalog.vehicles.map(v => v[2]).filter(Boolean))].sort();
   return `<div class="chips">${['all', ...classes].map(c => `<button class="chip ${cls === c ? 'on' : ''}" data-lib-cls="${esc(c)}">${c === 'all' ? 'All' : esc(c)}</button>`).join('')}</div>`;
@@ -420,7 +430,7 @@ function viewLibrary() {
   return `${seg}
     <div class="lib-progress"><div><strong>${owned}</strong> of ${cat.length} ${kind === 'vehicles' ? 'models' : 'garages & safehouses'} owned</div>
       <div class="cap"><i style="width:${cat.length ? owned / cat.length * 100 : 0}%"></i></div></div>
-    ${kind === 'garages' ? `<button class="btn primary block" data-act="quick-garages" style="margin-bottom:12px">${icon('plus')} Quick add garages</button>` : ''}
+    ${kind === 'garages' ? `<div class="btn-row" style="margin-bottom:12px"><button class="btn primary" data-act="quick-garages">${icon('plus')} Quick add</button><button class="btn" data-act="garage-map">${icon('pin')} Map</button></div>` : ''}
     ${searchBar(kind === 'vehicles' ? 'Search model or make' : 'Search garages or areas', show)}
     ${kind === 'vehicles' ? classChips(L.cls) : ''}
     <div class="lib-list">${libRows(kind, list) || '<p class="empty">No matches.</p>'}</div>
@@ -469,7 +479,7 @@ function openLibraryGarage(i) {
     body.innerHTML = `${sheetHead('Library')}
       <div class="detail-title"><div><h2>${esc(it.name)}</h2><p>${esc([it.area, it.region].filter(Boolean).join(', '))}</p></div></div>
       <dl class="facts">${facts.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
-      ${garageLinks(it)}
+      ${miniMap(it)}${garageDetails(it)}${garageLinks(it)}
       ${mine.length ? `<button class="btn block" data-open-mine style="margin-bottom:8px">${icon('check')} In your garages: open it</button>` : `<button class="btn primary block" data-add>${icon('plus')} Add to my garages</button>`}`;
     wireClose(body);
     $('[data-open-mine]', body)?.addEventListener('click', () => openGarage(mine[0].id));
@@ -479,6 +489,84 @@ function openLibraryGarage(i) {
 
 // Links out to the fan wiki page (photos, info) and the online map. Images stay on that site; nothing is copied.
 const catalogGarageFor = g => state.catalog.garages.find(it => norm(it.name).trim() === norm(g.name).trim());
+/* ---------- garage map (CC BY 4.0 tiles from gtadb.org, joined into map/leonida.jpg) ---------- */
+// Game coordinates to pixels in map/leonida.jpg (zoom level 2 of the gtadb.org tile set).
+const MAP = { w: 1926, h: 2528, src: 'map/leonida.jpg' };
+const mapXY = pos => ({ ix: pos.x / 8 + 1376, iy: 1376 - pos.y / 8 });
+const PRECISION = { exact: 'Map pin', street: 'Street location', area: 'Rough area only' };
+const MAP_CREDIT = `Map: GTA VI Map Tiles, <a href="https://github.com/rolux/gtadb.org" target="_blank" rel="noopener">gtadb.org and all contributors</a>, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, joined into one image.`;
+
+function miniMap(it) {
+  if (!it?.pos) return '';
+  const { ix, iy } = mapXY(it.pos);
+  const k = 0.55;
+  return `<button class="minimap" data-map-focus="${esc(it.name)}" aria-label="Open the garage map">
+    <img src="${MAP.src}" alt="" style="width:${Math.round(MAP.w * k)}px;left:calc(50% - ${Math.round(ix * k)}px);top:calc(50% - ${Math.round(iy * k)}px)">
+    <span class="pin focus ${it.pos.p === 'area' ? 'area' : ''}" style="left:50%;top:50%"></span>
+    <span class="minimap-label">${PRECISION[it.pos.p] || ''} · tap for full map</span></button>`;
+}
+
+function openGarageMap(focus = '') {
+  let z = 0.55, mineOnly = false;
+  openSheet(body => {
+    body.innerHTML = `${sheetHead('Garage map')}
+      <div class="map-tools">
+        <button class="btn" data-zoom="-1" aria-label="Zoom out">−</button><button class="btn" data-zoom="1" aria-label="Zoom in">+</button>
+        <label class="toggle"><input type="checkbox" data-mine> Mine only</label>
+      </div>
+      <div class="map-view"><div class="map-inner"><img src="${MAP.src}" alt="Map of Leonida"><div class="map-pins"></div></div></div>
+      <div class="map-pop"><p class="hint">Tap a pin. Pink = yours. Dashed rings mark a rough area only.</p></div>
+      <p class="hint map-credit">${MAP_CREDIT} Garage positions are community estimates.</p>`;
+    wireClose(body);
+    const view = $('.map-view', body), inner = $('.map-inner', body), pins = $('.map-pins', body), pop = $('.map-pop', body);
+    const list = () => state.catalog.garages.map((it, i) => [it, i]).filter(([it]) => it.pos && (!lockedFor(it) || state.showLocked) && (!mineOnly || ownedGarages(it).length));
+    const draw = () => {
+      pins.innerHTML = list().map(([it, i]) => {
+        const { ix, iy } = mapXY(it.pos);
+        const mine = ownedGarages(it).length > 0;
+        return `<button class="pin ${mine ? 'mine' : ''} ${it.pos.p === 'area' ? 'area' : ''} ${it.name === focus ? 'focus' : ''}" data-i="${i}" title="${esc(it.name)}" style="left:${ix / MAP.w * 100}%;top:${iy / MAP.h * 100}%"></button>`;
+      }).join('');
+    };
+    const setZoom = nz => {
+      const cx = view.clientWidth / 2, cy = view.clientHeight / 2;
+      const rx = (view.scrollLeft + cx) / inner.offsetWidth, ry = (view.scrollTop + cy) / inner.offsetHeight;
+      z = Math.max(0.2, Math.min(1.6, nz));
+      inner.style.width = MAP.w * z + 'px';
+      view.scrollLeft = rx * inner.offsetWidth - cx;
+      view.scrollTop = ry * inner.offsetHeight - cy;
+    };
+    const centreOn = (ix, iy) => { view.scrollLeft = ix * z - view.clientWidth / 2; view.scrollTop = iy * z - view.clientHeight / 2; };
+    const show = i => {
+      const it = state.catalog.garages[i];
+      const mine = ownedGarages(it);
+      pop.innerHTML = `<div class="map-card"><div><b>${esc(it.name)}</b><small>${esc([it.area, it.chapter ? `Chapter ${it.chapter}` : '', PRECISION[it.pos.p]].filter(Boolean).join(' · '))}</small></div>
+        <button class="btn" data-open>${mine.length ? 'Open' : 'Details'}</button></div>`;
+      $('[data-open]', pop).onclick = () => mine.length ? openGarage(mine[0].id) : openLibraryGarage(i);
+      $$('.pin', pins).forEach(p => p.classList.toggle('focus', Number(p.dataset.i) === i));
+    };
+    inner.style.width = MAP.w * z + 'px';
+    draw();
+    pins.addEventListener('click', e => { const p = e.target.closest('.pin'); if (p) show(Number(p.dataset.i)); });
+    $$('[data-zoom]', body).forEach(b => b.onclick = () => setZoom(z * (Number(b.dataset.zoom) > 0 ? 1.4 : 1 / 1.4)));
+    $('[data-mine]', body).onchange = e => { mineOnly = e.target.checked; draw(); };
+    const start = () => {
+      const f = state.catalog.garages.findIndex(it => it.name === focus && it.pos);
+      if (f >= 0) { const { ix, iy } = mapXY(state.catalog.garages[f].pos); centreOn(ix, iy); show(f); }
+      else centreOn(1376, 1376 - 900 / 8);
+    };
+    const img = $('img', inner);
+    if (img.complete) requestAnimationFrame(start); else img.addEventListener('load', start, { once: true });
+  }, { cls: 'map-sheet', rebuild: false });
+}
+document.addEventListener('click', e => {
+  const m = e.target.closest('[data-map-focus]');
+  if (m) openGarageMap(m.dataset.mapFocus);
+});
+
+function garageDetails(it) {
+  if (!it?.details?.length) return '';
+  return `<div class="section-label">Good to know</div><ul class="details">${it.details.map(d => `<li>${esc(d)}</li>`).join('')}</ul>`;
+}
 function garageLinks(it) {
   const map = it?.map || state.catalog.mapUrl;
   if (!it?.page && !map) return '';
@@ -516,15 +604,15 @@ function openQuickAddGarages() {
       const list = filterCatalog('garages', q);
       results.innerHTML = !cat.length
         ? '<p class="empty">Library not loaded. Open the app once while online.</p>'
-        : list.map(([it, i]) => {
+        : withChapterHeads(list, (it, i) => {
           const owned = ownedGarages(it).length > 0;
           const on = picked.has(i);
           const meta = [it.area || it.region, it.price ? money(it.price) : isFreeGarage(it) ? 'Free' : ''].filter(Boolean).join(' · ');
           return `<button class="lib-row qa-row ${on ? 'on' : ''}" data-i="${i}" ${owned ? 'disabled' : ''} aria-pressed="${on}">
             <span class="qa-check">${owned || on ? icon('check') : ''}</span>
             <div class="lib-main"><b>${esc(it.name)}</b><small>${esc(meta)}</small></div>
-            ${owned ? '<span class="owned">Owned</span>' : `${chapterTag(it)}<span class="tag">${esc(it.type)}</span>`}</button>`;
-        }).join('') || '<p class="empty">No matches.</p>';
+            ${owned ? '<span class="owned">Owned</span>' : `<span class="tag">${esc(it.type)}</span>`}</button>`;
+        }) || '<p class="empty">No matches.</p>';
       if (cat.length && lockedNote()) results.insertAdjacentHTML('beforeend', `<p class="hint" style="padding:10px 14px;margin:0">${esc(lockedNote())} Change your chapter with the button at the top of the app.</p>`);
       addBtn.disabled = !picked.size;
       addBtn.innerHTML = picked.size ? `${icon('plus')} Add ${picked.size} garage${picked.size > 1 ? 's' : ''}` : 'Tick garages to add';
@@ -706,7 +794,7 @@ function openGarage(id) {
       <div class="detail-title"><div><h2>${esc(g.name)}</h2><p>${esc(g.location || '')}</p></div></div>
       ${cap ? `<div style="margin:14px 0"><div class="cap ${vs.length >= cap ? 'full' : ''}"><i style="width:${Math.min(100, vs.length / cap * 100)}%"></i></div><div class="cap-label">${vs.length} of ${cap} spaces used${vs.length > cap ? ' · over capacity' : ''}</div></div>` : ''}
       ${g.notes ? `<div class="notes">${esc(g.notes)}</div>` : ''}
-      ${garageLinks(catalogGarageFor(g))}
+      ${miniMap(catalogGarageFor(g))}${garageDetails(catalogGarageFor(g))}${garageLinks(catalogGarageFor(g))}
       <div class="section-label">Vehicles stored here (${vs.length})</div>
       ${vs.length ? `<div class="mini-grid">${vs.map(v => vehicleCard(v, true)).join('')}</div>` : '<p class="hint" style="margin:0 0 14px">Nothing parked here yet.</p>'}
       <button class="btn primary block" data-add-here style="margin-bottom:8px">${icon('plus')} Add vehicle here</button>
@@ -1215,6 +1303,7 @@ document.addEventListener('click', e => {
   else if (t.dataset.act === 'add-vehicle') vehicleForm();
   else if (t.dataset.act === 'add-garage') garageForm();
   else if (t.dataset.act === 'quick-garages') openQuickAddGarages();
+  else if (t.dataset.act === 'garage-map') openGarageMap();
   else if (t.dataset.act === 'toggle-locked') { state.showLocked = !state.showLocked; renderView(); }
   else if (t.dataset.act === 'add-outfit') outfitForm();
   else if (t.dataset.libV) openLibraryVehicle(Number(t.dataset.libV));

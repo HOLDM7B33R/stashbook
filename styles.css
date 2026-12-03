@@ -349,3 +349,32 @@ dl.facts.pieces dd small { display: block; color: var(--muted); font-weight: 400
 }
 .stats-value { grid-template-columns: 1fr 1fr 1.5fr; }
 .stats-value .stat:last-child strong { font-size: 19px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ch-head { padding: 9px 14px 6px; font-size: 11.5px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--teal); background: var(--surface-2); border-bottom: 1px solid var(--line); }
+ul.details { margin: 0 0 14px; padding: 12px 14px 12px 30px; background: var(--surface-2); border-radius: 14px; color: #ddd4ec; }
+ul.details li { margin: 3px 0; }
+ul.details li::marker { color: var(--pink); }
+
+
+/* garage map */
+.map-btn { margin-bottom: 14px; }
+.minimap { position: relative; display: block; width: 100%; height: 170px; overflow: hidden; border-radius: 14px; background: #2c67a4; margin: 0 0 14px; border: 1px solid var(--line); }
+.minimap img { position: absolute; max-width: none; pointer-events: none; }
+.map-inner img { display: block; width: 100%; max-width: none; pointer-events: none; }
+.minimap-label { position: absolute; left: 8px; bottom: 8px; background: #000b; padding: 3px 9px; border-radius: 8px; font-size: 12px; color: var(--text); }
+.pin { position: absolute; width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%; background: #fff; border: 2px solid #0c0a12; box-shadow: 0 1px 4px #000a; padding: 0; }
+.pin.mine { background: var(--pink); }
+.pin.area { width: 46px; height: 46px; margin: -23px 0 0 -23px; background: #ffffff22; border: 2px dashed #fff; box-shadow: none; }
+.pin.area.mine { background: #ff3d8b33; border-color: var(--pink); }
+.pin.focus { outline: 3px solid var(--teal); outline-offset: 2px; z-index: 2; }
+.map-tools { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; }
+.map-tools .btn { width: 46px; padding: 8px 0; font-size: 20px; }
+.map-tools .toggle { margin: 0 0 0 auto; }
+.map-view { height: 58dvh; overflow: auto; border-radius: 14px; background: #2c67a4; border: 1px solid var(--line); touch-action: pan-x pan-y; overscroll-behavior: contain; }
+.map-inner { position: relative; }
+.map-pins { position: absolute; inset: 0; }
+.map-pop { margin: 10px 0 6px; min-height: 52px; }
+.map-card { display: flex; align-items: center; gap: 10px; background: var(--surface-2); border-radius: 12px; padding: 10px 12px; }
+.map-card div { flex: 1; min-width: 0; }
+.map-card b { display: block; }
+.map-card small { color: var(--muted); }
+.map-credit a { color: var(--teal); }
