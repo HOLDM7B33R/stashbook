@@ -59,6 +59,7 @@ main { max-width: 720px; margin: 0 auto; padding: 0 16px; }
   color: var(--muted); font-size: 17px;
 }
 .search input { flex: 1; min-width: 0; background: none; border: 0; outline: 0; padding: 11px 0; font-size: 15px; color: var(--text); }
+.toolbar .btn { padding: 0 12px; font-size: 13px; white-space: nowrap; color: var(--muted); }
 .toolbar select {
   background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 0 10px; color: var(--muted);
 }
@@ -302,3 +303,49 @@ input, select, textarea { font-size: 16px !important; }
 /* No double-tap zoom on buttons and lists (pinch zoom still works). */
 html { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 html, body { overflow-x: hidden; }
+
+/* ---------- garage move chips / parking card ---------- */
+.chips.wrap { flex-wrap: wrap; overflow: visible; margin: 0 0 14px; padding-inline: 0; }
+.chips.wrap .chip { white-space: normal; text-align: left; }
+.park-card { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; margin-bottom: 14px; display: flex; flex-direction: column; gap: 6px; }
+.park-card > b { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+.park-card > button:not(.btn) { display: flex; justify-content: space-between; gap: 8px; padding: 8px 0; border-top: 1px solid var(--line); text-align: left; color: var(--text); font-size: 14.5px; }
+.park-card small { color: var(--muted); font-size: 13px; white-space: nowrap; }
+.park-card.warn { border-color: #b45309; }
+.park-card.warn p { margin: 0; color: var(--muted); font-size: 13.5px; }
+
+.backup-banner { display: flex; align-items: center; gap: 8px; background: var(--surface); border: 1px solid #b45309; border-radius: 12px; padding: 6px 8px 6px 12px; margin: 4px 0 12px; font-size: 13.5px; }
+.backup-banner span { flex: 1; color: var(--muted); }
+.backup-banner .btn { padding: 0 12px; min-height: 34px; font-size: 13px; white-space: nowrap; }
+
+/* wishlist */
+.wished { flex: none; display: inline-flex; color: var(--pink); }
+.wished svg { width: 18px; height: 18px; }
+.wish-btn { width: 100%; margin-bottom: 12px; }
+.wish-btn.on { color: var(--pink); border-color: var(--pink); }
+
+.piece-rows { display: grid; gap: 8px; margin-bottom: 14px; }
+.piece-row { display: grid; grid-template-columns: 78px 1fr 1fr; gap: 8px; align-items: center; }
+.piece-row span { font-size: 13px; color: var(--muted); }
+.piece-row input { min-width: 0; width: 100%; font-size: 16px; padding: 10px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 10px; color: inherit; }
+.piece-row input:focus { border-color: var(--pink); outline: none; }
+dl.facts.pieces dd small { display: block; color: var(--muted); font-weight: 400; font-size: 12px; }
+.stat strong { overflow-wrap: anywhere; }
+
+/* chapter filter */
+.top-actions { display: flex; gap: 8px; align-items: center; }
+.chapter-btn { height: 42px; padding: 0 12px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line); color: var(--muted); font-weight: 700; font-size: 13px; white-space: nowrap; }
+.chapter-btn.on { color: var(--teal); border-color: color-mix(in srgb, var(--teal) 45%, transparent); }
+.ch-tag { color: var(--teal); }
+.ch-tag.locked { color: var(--danger); }
+.lib-row.is-locked { opacity: .55; }
+.locked-note { display: block; width: 100%; margin-top: 10px; padding: 10px; border-radius: 12px; border: 1px dashed var(--line); color: var(--muted); font-size: 13px; }
+
+/* narrow phones: search gets its own row, buttons/dropdowns share the next */
+@media (max-width: 440px) {
+  .toolbar { flex-wrap: wrap; }
+  .toolbar .search { flex: 1 1 100%; }
+  .toolbar > select, .toolbar > .btn { flex: 1; height: 42px; }
+}
+.stats-value { grid-template-columns: 1fr 1fr 1.5fr; }
+.stats-value .stat:last-child strong { font-size: 19px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

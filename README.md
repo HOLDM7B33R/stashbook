@@ -7,6 +7,14 @@ Personal companion log for your game save: garages, registered vehicles and save
 - **Outfits**: the name you saved it as, character, tags, pieces/notes, photos.
 - **Camera**: "Take photo" opens the phone's rear camera; "From gallery" picks existing screenshots. After a single photo, a crop screen lets you drag a frame onto the vehicle or outfit; tap any thumbnail later to re-frame it. Photos are shrunk to about 1800px so hundreds fit.
 - **Library**: every known GTA VI vehicle (231 models) and garage/safehouse (26), from `catalog.json`. Browse by class, see what you own vs. what's missing, tap to add. Garages has **Quick add**: tick every garage you own and add them in one go. Each garage links to its GTABase page (photos, info) and the GTABase map. The forms also have a "Pick from library" button that fills in make, model and class (or location, spaces and price for garages). To update the list, edit `catalog.json`; installed copies pick up the new file next time they open online.
+- **Photo-first add**: on Vehicles, + opens the camera, then the crop screen, then the library picker. "Add without photo" opens the plain form. The form remembers your last garage, class and outfit character.
+- **Garages**: one-tap move or swap from a vehicle's page; a "Where can I park?" card lists free spaces.
+- **Chapter filter**: the "Ch" button at the top sets how far you are in the story; garages you can't get yet are hidden from the library, Quick add and pickers.
+- **Wishlist**: star library vehicles you want, with a note on where to find them; it ticks off when you add one.
+- **Value**: price paid and mods cost per vehicle, with a collection total.
+- **Outfit pieces**: hat, glasses, top, legs, shoes, accessories, each with a shop; filter outfits by character.
+- **Share in**: once installed, share a screenshot from your gallery to Stashbook to add it as a vehicle, outfit or garage.
+- **Backup reminder**: a banner if you haven't exported in two weeks.
 - **Offline, private**: everything is stored on the device (IndexedDB). Nothing is uploaded.
 - **Backup**: Settings → Export gives one `.json` file (with photos) to keep in Drive or send to a new phone; Import merges it back.
 - Android back button closes the open panel.

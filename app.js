@@ -45,14 +45,17 @@ const state = {
   tab: TABS.includes(localStorage.getItem('tab')) ? localStorage.getItem('tab') : 'vehicles',
   q: { garages: '', vehicles: '', outfits: '', library: '' },
   garageFilter: 'all',
+  charFilter: 'all',
   lib: { kind: 'vehicles', cls: 'all', show: 'all' },
+  chapter: Number(localStorage.getItem('chapter')) || 0,
+  showLocked: false,
   catalog: { vehicles: [], garages: [] },
   sort: localStorage.getItem('sort') || 'recent',
-  garages: [], vehicles: [], outfits: [],
+  garages: [], vehicles: [], outfits: [], wishlist: [],
 };
 
 async function load() {
-  [state.garages, state.vehicles, state.outfits] = await Promise.all(['garages', 'vehicles', 'outfits'].map(s => db.all(s)));
+  [state.garages, state.vehicles, state.outfits, state.wishlist] = await Promise.all(['garages', 'vehicles', 'outfits', 'wishlist'].map(s => db.all(s)));
   state.garages.sort((a, b) => a.name.localeCompare(b.name));
 }
 const garageById = id => state.garages.find(g => g.id === id);
@@ -165,13 +168,15 @@ function wireClose(root) { $$('[data-close]', root).forEach(b => b.addEventListe
 
 /* ================= main views ================= */
 function renderView() {
+  $('#chapterBtn').textContent = chapterLabel();
+  $('#chapterBtn').classList.toggle('on', !!state.chapter);
   $$('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === state.tab));
   const sub = { garages: 'Properties & parking', vehicles: 'Registered vehicles', outfits: 'Saved outfits', library: 'Every known vehicle & garage' }[state.tab];
   $('#fab').classList.toggle('hidden', state.tab === 'library');
   $('#subtitle').textContent = sub;
   $('#fab').setAttribute('aria-label', { garages: 'Add garage', vehicles: 'Add vehicle', outfits: 'Add outfit' }[state.tab]);
   const view = $('#view');
-  view.innerHTML = ({ garages: viewGarages, vehicles: viewVehicles, outfits: viewOutfits, library: viewLibrary })[state.tab]();
+  view.innerHTML = backupBanner() + ({ garages: viewGarages, vehicles: viewVehicles, outfits: viewOutfits, library: viewLibrary })[state.tab]();
   hydrate(view);
   const chip = $('.chip.on', view);
   if (chip) chip.parentElement.scrollLeft = chip.offsetLeft - 16;
@@ -186,6 +191,20 @@ function renderView() {
       again.setSelectionRange(pos, pos);
     });
   }
+}
+
+const DAY = 86400000;
+function backupBanner() {
+  const all = [...state.garages, ...state.vehicles, ...state.outfits];
+  if (all.length < 3) return '';
+  const last = Number(localStorage.getItem('lastBackupAt')) || 0;
+  if (Date.now() < (Number(localStorage.getItem('backupSnoozeUntil')) || 0)) return '';
+  if (last && Date.now() - last < 14 * DAY) return '';
+  const newest = Math.max(...all.map(r => Math.max(Number(r.createdAt) || 0, Number(r.updatedAt) || 0)));
+  if (last && newest <= last) return '';
+  const days = Math.floor((Date.now() - last) / DAY);
+  const when = !last ? 'never' : days < 1 ? 'today' : days === 1 ? '1 day ago' : `${days} days ago`;
+  return `<div class="backup-banner" role="status"><span>Last backup: ${when}</span><button class="btn" data-act="backup-now">Back up</button><button class="btn" data-act="backup-later">Later</button></div>`;
 }
 
 function searchBar(placeholder, extra = '') {
@@ -208,8 +227,16 @@ function viewGarages() {
       <div class="stat"><strong>${used}${total ? '/' + total : ''}</strong><span>Spaces used</span></div>
       <div class="stat"><strong>${total ? Math.max(0, total - used) : '–'}</strong><span>Free spaces</span></div>
     </div>
+    ${parkingCard()}
     ${searchBar('Search garages')}
     <div class="list">${list.map(g => garageRow(g)).join('') || '<p class="empty">No matches.</p>'}</div>`;
+}
+function parkingCard() {
+  const capped = state.garages.filter(g => Number(g.capacity) > 0);
+  const open = state.garages.filter(g => { const cap = Number(g.capacity) || 0; return !cap || vehiclesIn(g.id).length < cap; });
+  if (!open.length && capped.length) return `<div class="park-card warn"><b>All garages are full</b><p>Add more spaces with Quick add.</p><button class="btn" data-act="quick-garages">${icon('plus')} Quick add garages</button></div>`;
+  if (!open.length) return '';
+  return `<div class="park-card"><b>Where can I park?</b>${open.map(g => { const cap = Number(g.capacity) || 0; const label = cap ? `${cap - vehiclesIn(g.id).length} free` : 'no limit'; return `<button data-open-garage="${g.id}"><span>${esc(g.name)}</span><small>${label}</small></button>`; }).join('')}</div>`;
 }
 function garageRow(g) {
   const n = vehiclesIn(g.id).length;
@@ -253,7 +280,13 @@ function viewVehicles() {
   const chips = [`<button class="chip ${f === 'all' ? 'on' : ''}" data-filter="all">All<b>${state.vehicles.length}</b></button>`]
     .concat(state.garages.map(g => `<button class="chip ${f === g.id ? 'on' : ''}" data-filter="${g.id}">${esc(g.name)}<b>${vehiclesIn(g.id).length}</b></button>`))
     .concat(unassigned ? [`<button class="chip ${f === 'none' ? 'on' : ''}" data-filter="none">No garage<b>${unassigned}</b></button>`] : []);
-  return `${searchBar('Search vehicles', sortSelect())}
+  const value = state.vehicles.reduce((n, v) => n + (Number(v.pricePaid) || 0) + (Number(v.modsCost) || 0), 0);
+  const stats = `<div class="stats stats-value">
+      <div class="stat"><strong>${state.vehicles.length}</strong><span>Vehicles</span></div>
+      <div class="stat"><strong>${state.vehicles.filter(v => v.favourite).length}</strong><span>Favourites</span></div>
+      <div class="stat"><strong>${money(value)}</strong><span>Collection value</span></div>
+    </div>`;
+  return `${stats}${searchBar('Search vehicles', `<button class="btn" data-act="add-vehicle" >${icon('plus')} Add without photo</button>` + sortSelect())}
     <div class="chips">${chips.join('')}</div>
     <div class="grid">${list.map(v => vehicleCard(v)).join('')}</div>
     ${list.length ? '' : '<p class="empty">No vehicles match.</p>'}`;
@@ -273,8 +306,16 @@ function vehicleCard(v, mini = false) {
 function viewOutfits() {
   if (!state.outfits.length) return emptyState('shirt', 'No outfits yet', 'Save a look: take a photo of it in the wardrobe and give it the name you used in game.', { act: 'add-outfit', label: 'Add outfit' });
   const q = norm(state.q.outfits);
-  const list = sortItems(state.outfits.filter(o => !q || norm([o.name, o.tags?.join(' '), o.notes, o.character].join(' ')).includes(q)));
-  return `${searchBar('Search name or tag…', sortSelect())}
+  const chars = [...new Set(state.outfits.map(o => (o.character || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  if (state.charFilter !== 'all' && !chars.includes(state.charFilter)) state.charFilter = 'all';
+  const cf = state.charFilter;
+  const list = sortItems(state.outfits.filter(o => {
+    if (cf !== 'all' && (o.character || '').trim() !== cf) return false;
+    return !q || norm([o.name, o.tags?.join(' '), o.notes, o.character, ...(o.pieces || []).map(p => `${p.slot} ${p.item} ${p.shop}`)].join(' ')).includes(q);
+  }));
+  const chips = chars.length ? `<div class="chips"><button class="chip ${cf === 'all' ? 'on' : ''}" data-cfilter="all">All<b>${state.outfits.length}</b></button>${chars.map(c => `<button class="chip ${cf === c ? 'on' : ''}" data-cfilter="${esc(c)}">${esc(c)}<b>${state.outfits.filter(o => (o.character || '').trim() === c).length}</b></button>`).join('')}</div>` : '';
+  return `${searchBar('Search name, tag or piece…', sortSelect())}
+    ${chips}
     <div class="grid">${list.map(o => outfitCard(o)).join('')}</div>
     ${list.length ? '' : '<p class="empty">No outfits match.</p>'}`;
 }
@@ -293,10 +334,11 @@ function outfitCard(o) {
 async function loadCatalog() {
   try {
     const c = await (await fetch('catalog.json', { cache: 'no-cache' })).json();
-    state.catalog = { ...c, vehicles: (c.vehicles || []).map(([make, model, vclass]) => [make || '', model, vclass || '']), garages: c.garages || [] };
+    state.catalog = { ...c, vehicles: (c.vehicles || []).map(([make, model, vclass, page]) => [make || '', model, vclass || '', page || '']), garages: c.garages || [] };
   } catch (e) { console.warn('catalog', e); }
 }
 const vKey = (make, model) => norm(make).trim() + '|' + norm(model).trim();
+const wishFor = ([make, model]) => state.wishlist.find(w => w.id === vKey(make, model));
 const ownedVehicles = ([make, model]) => state.vehicles.filter(v => vKey(v.make, v.model) === vKey(make, model));
 const ownedGarages = item => state.garages.filter(g => norm(g.name).trim() === norm(item.name).trim());
 const isOwned = (kind, it) => (kind === 'vehicles' ? ownedVehicles(it) : ownedGarages(it)).length > 0;
@@ -310,13 +352,43 @@ function catalogGarageFields(item) {
   };
 }
 
+// Story chapter filter: garages that unlock in a later chapter than the player has reached are hidden.
+// state.chapter 0 means "show everything". Vehicles have no chapter data, so they are never filtered.
+const lockedFor = it => !!(state.chapter && it.chapter && it.chapter > state.chapter);
+const isFreeGarage = it => !it.price && !!it.how && !/^Purchase/.test(it.how);
+const chapterTag = it => it.chapter ? `<span class="tag ch-tag ${lockedFor(it) ? 'locked' : ''}">Ch ${it.chapter}</span>` : '';
+const lockedNote = () => {
+  const n = state.catalog.garages.filter(lockedFor).length;
+  return n ? `${n} more unlock after Chapter ${state.chapter}.` : '';
+};
+const chapterLabel = () => state.chapter ? (state.chapter >= 6 ? 'Ch 6+' : `Ch ${state.chapter}`) : 'All ch.';
+function openChapterPicker() {
+  openSheet(body => {
+    const opts = [[0, 'Show everything'], [1, 'Chapter 1'], [2, 'Chapter 2'], [3, 'Chapter 3'], [4, 'Chapter 4'], [5, 'Chapter 5'], [6, 'Chapter 6 or later']];
+    body.innerHTML = `${sheetHead('Story progress')}
+      <p class="hint" style="margin:-6px 0 12px">Pick the chapter you're on. Garages you can't get yet are hidden from the library, Quick add and the pickers. Vehicles aren't limited by chapter.</p>
+      <div class="lib-list">${opts.map(([v, t]) => `<button class="lib-row" data-ch="${v}"><div class="lib-main"><b>${t}</b>${v ? `<small>${state.catalog.garages.filter(g => g.chapter && g.chapter <= v).length} garages & safehouses unlocked</small>` : ''}</div>${state.chapter === v ? `<span class="owned">${icon('check')}</span>` : ''}</button>`).join('')}</div>`;
+    wireClose(body);
+    $$('[data-ch]', body).forEach(b => b.addEventListener('click', async () => {
+      state.chapter = Number(b.dataset.ch);
+      localStorage.setItem('chapter', String(state.chapter));
+      state.showLocked = false;
+      await closeSheet();
+      await refreshAll();
+      toast(state.chapter ? `Showing what's available by ${b.querySelector('b').textContent}` : 'Showing everything');
+    }));
+  }, { rebuild: false });
+}
+
 function filterCatalog(kind, q, cls = 'all', show = 'all') {
   q = norm(q).trim();
   return state.catalog[kind].map((it, i) => [it, i]).filter(([it]) => {
     if (kind === 'vehicles' && cls !== 'all' && it[2] !== cls) return false;
+    if (kind === 'garages' && lockedFor(it) && !state.showLocked) return false;
     const text = kind === 'vehicles' ? it.join(' ') : [it.name, it.area, it.region, it.type, it.how].join(' ');
     if (q && !norm(text).includes(q)) return false;
-    if (show !== 'all' && isOwned(kind, it) !== (show === 'owned')) return false;
+    if (show === 'wishlist') { if (kind === 'vehicles' && !wishFor(it)) return false; }
+    else if (show !== 'all' && isOwned(kind, it) !== (show === 'owned')) return false;
     return true;
   });
 }
@@ -324,13 +396,13 @@ function libVehicleRow(it, i) {
   const [make, model, vclass] = it;
   const n = ownedVehicles(it).length;
   return `<button class="lib-row" data-lib-v="${i}"><div class="lib-main"><b>${esc(model)}</b><small>${esc([make, vclass].filter(Boolean).join(' · '))}</small></div>
+    ${wishFor(it) ? `<span class="wished" title="On your wishlist">${icon('star')}</span>` : ''}
     ${n ? `<span class="owned" title="Owned">${icon('check')}${n > 1 ? n : ''}</span>` : ''}</button>`;
 }
 function libGarageRow(it, i) {
-  const free = !it.price && it.how && it.how !== 'Purchase';
-  const meta = [it.area || it.region, it.spaces ? `${it.spaces} space${it.spaces > 1 ? 's' : ''}` : '', it.price ? money(it.price) : free ? 'Free' : ''].filter(Boolean).join(' · ');
-  return `<button class="lib-row" data-lib-g="${i}"><div class="lib-main"><b>${esc(it.name)}</b><small>${esc(meta)}</small></div>
-    <span class="tag">${esc(it.type)}</span>${ownedGarages(it).length ? `<span class="owned" title="Owned">${icon('check')}</span>` : ''}</button>`;
+  const meta = [it.area || it.region, it.spaces ? `${it.spaces} space${it.spaces > 1 ? 's' : ''}` : '', it.price ? money(it.price) : isFreeGarage(it) ? 'Free' : ''].filter(Boolean).join(' · ');
+  return `<button class="lib-row ${lockedFor(it) ? 'is-locked' : ''}" data-lib-g="${i}"><div class="lib-main"><b>${esc(it.name)}</b><small>${esc(meta)}</small></div>
+    ${chapterTag(it)}<span class="tag">${esc(it.type)}</span>${ownedGarages(it).length ? `<span class="owned" title="Owned">${icon('check')}</span>` : ''}</button>`;
 }
 const libRows = (kind, list) => list.map(([it, i]) => kind === 'vehicles' ? libVehicleRow(it, i) : libGarageRow(it, i)).join('');
 const classChips = cls => {
@@ -344,7 +416,7 @@ function viewLibrary() {
   if (!cat.length) return seg + emptyState('book', 'Library not loaded', 'Open the app once while online so the library can download.');
   const owned = cat.filter(it => isOwned(kind, it)).length;
   const list = filterCatalog(kind, state.q.library, kind === 'vehicles' ? L.cls : 'all', L.show);
-  const show = `<select data-lib-show aria-label="Show">${[['all', 'All'], ['owned', 'Owned'], ['missing', 'Missing']].map(([v, t]) => `<option value="${v}" ${L.show === v ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
+  const show = `<select data-lib-show aria-label="Show">${[['all', 'All'], ['owned', 'Owned'], ['missing', 'Missing'], ...(kind === 'vehicles' ? [['wishlist', 'Wishlist']] : [])].map(([v, t]) => `<option value="${v}" ${L.show === v ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
   return `${seg}
     <div class="lib-progress"><div><strong>${owned}</strong> of ${cat.length} ${kind === 'vehicles' ? 'models' : 'garages & safehouses'} owned</div>
       <div class="cap"><i style="width:${cat.length ? owned / cat.length * 100 : 0}%"></i></div></div>
@@ -352,21 +424,39 @@ function viewLibrary() {
     ${searchBar(kind === 'vehicles' ? 'Search model or make' : 'Search garages or areas', show)}
     ${kind === 'vehicles' ? classChips(L.cls) : ''}
     <div class="lib-list">${libRows(kind, list) || '<p class="empty">No matches.</p>'}</div>
+    ${kind === 'garages' && lockedNote() ? `<button class="locked-note" data-act="toggle-locked">${state.showLocked ? 'Hide garages from later chapters' : esc(lockedNote()) + ' Show them'}</button>` : ''}
     <p class="hint lib-src">${esc(state.catalog.note || '')} ${state.catalog.updated ? 'Updated ' + esc(state.catalog.updated) + '.' : ''} Tap anything to add it.</p>`;
 }
 
 function openLibraryVehicle(i) {
   openSheet(body => {
     const it = state.catalog.vehicles[i];
-    const [make, model, vclass] = it;
+    const [make, model, vclass, page] = it;
     const mine = ownedVehicles(it);
+    const wish = wishFor(it);
     body.innerHTML = `${sheetHead('Library')}
       <div class="detail-title"><div><h2>${esc(model)}</h2><p>${esc(make)}</p></div></div>
       <div class="tags">${vclass ? `<span class="tag accent">${esc(vclass)}</span>` : ''}<span class="tag">${mine.length ? `You own ${mine.length}` : 'Not owned yet'}</span></div>
       ${mine.length ? `<div class="mini-grid">${mine.map(v => vehicleCard(v, true)).join('')}</div>` : ''}
+      <button class="btn block wish-btn ${wish ? 'on' : ''}" data-wish aria-pressed="${wish ? 'true' : 'false'}">${icon(wish ? 'star' : 'starOff')} ${wish ? 'On your wishlist' : 'Want it'}</button>
+      ${wish ? `<label class="field"><span>Where to find it</span><input type="text" data-wish-note maxlength="200" value="${esc(wish.note || '')}" placeholder="e.g. Sold at the docks"></label>` : ''}
+      ${vehicleLinks(make, model, page)}
       <button class="btn primary block" data-add>${icon('plus')} ${mine.length ? 'Add another' : 'Add to my vehicles'}</button>`;
     wireClose(body);
     $$('[data-open-vehicle]', body).forEach(b => b.addEventListener('click', () => openVehicle(b.dataset.openVehicle)));
+    $('[data-wish]', body).onclick = async () => {
+      const cur = wishFor(it);
+      if (cur) await db.del('wishlist', cur.id);
+      else await db.put('wishlist', { id: vKey(make, model), make, model, vclass, note: '', createdAt: Date.now() });
+      await refreshAll();
+    };
+    $('[data-wish-note]', body)?.addEventListener('change', async e => {
+      const cur = wishFor(it);
+      if (!cur) return;
+      await db.put('wishlist', { ...cur, note: e.target.value.trim() });
+      state.wishlist = await db.all('wishlist');
+      renderView();
+    });
     $('[data-add]', body).onclick = () => vehicleForm(null, '', { make, model, vclass, name: [make, model].filter(Boolean).join(' ') });
   });
 }
@@ -375,7 +465,7 @@ function openLibraryGarage(i) {
   openSheet(body => {
     const it = state.catalog.garages[i];
     const mine = ownedGarages(it);
-    const facts = [['Area', it.area], ['Region', it.region], ['Type', it.type], ['Spaces', it.spaces], ['Price', it.price ? money(it.price) : ''], ['How to get', it.how]].filter(f => f[1]);
+    const facts = [['Area', it.area], ['Region', it.region], ['Type', it.type], ['Spaces', it.spaces], ['Price', it.price ? money(it.price) : ''], ['How to get', it.how], ['Available from', it.chapter ? `Chapter ${it.chapter}` : 'Side activity (chapter not known)']].filter(f => f[1]);
     body.innerHTML = `${sheetHead('Library')}
       <div class="detail-title"><div><h2>${esc(it.name)}</h2><p>${esc([it.area, it.region].filter(Boolean).join(', '))}</p></div></div>
       <dl class="facts">${facts.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
@@ -395,6 +485,14 @@ function garageLinks(it) {
   const a = (href, ic, label) => `<a class="btn" href="${esc(href)}" target="_blank" rel="noopener">${icon(ic)} ${label}</a>`;
   return `<div class="btn-row link-row">${it?.page ? a(it.page, 'image', 'Photos & info') : ''}${map ? a(map, 'pin', 'Map') : ''}</div>
     <p class="hint">Opens a fan site in your browser.${map ? ` The map shows every ${it?.type === 'Safehouse' ? 'safehouse' : 'garage'}: tap the pin${it ? ` for ${esc(it.name)}` : ''}.` : ''}</p>`;
+}
+
+// Fan-site link for a vehicle: the listed page if we have one, otherwise a web search.
+const catalogVehicleFor = v => state.catalog.vehicles.find(it => vKey(it[0], it[1]) === vKey(v.make, v.model));
+function vehicleLinks(make, model, page) {
+  const href = page || 'https://www.google.com/search?q=' + encodeURIComponent(['GTA 6', make, model].filter(Boolean).join(' ')).replace(/%20/g, '+');
+  return `<div class="btn-row link-row"><a class="btn" href="${esc(href)}" target="_blank" rel="noopener">${icon('image')} ${page ? 'Photos & info' : 'Search photos & info'}</a></div>
+    <p class="hint">Opens a fan site in your browser.</p>`;
 }
 
 // Quick add: tick any number of known garages and add them all in one go.
@@ -421,12 +519,13 @@ function openQuickAddGarages() {
         : list.map(([it, i]) => {
           const owned = ownedGarages(it).length > 0;
           const on = picked.has(i);
-          const meta = [it.area || it.region, it.price ? money(it.price) : it.how && it.how !== 'Purchase' ? 'Free' : ''].filter(Boolean).join(' · ');
+          const meta = [it.area || it.region, it.price ? money(it.price) : isFreeGarage(it) ? 'Free' : ''].filter(Boolean).join(' · ');
           return `<button class="lib-row qa-row ${on ? 'on' : ''}" data-i="${i}" ${owned ? 'disabled' : ''} aria-pressed="${on}">
             <span class="qa-check">${owned || on ? icon('check') : ''}</span>
             <div class="lib-main"><b>${esc(it.name)}</b><small>${esc(meta)}</small></div>
-            ${owned ? '<span class="owned">Owned</span>' : `<span class="tag">${esc(it.type)}</span>`}</button>`;
+            ${owned ? '<span class="owned">Owned</span>' : `${chapterTag(it)}<span class="tag">${esc(it.type)}</span>`}</button>`;
         }).join('') || '<p class="empty">No matches.</p>';
+      if (cat.length && lockedNote()) results.insertAdjacentHTML('beforeend', `<p class="hint" style="padding:10px 14px;margin:0">${esc(lockedNote())} Change your chapter with the button at the top of the app.</p>`);
       addBtn.disabled = !picked.size;
       addBtn.innerHTML = picked.size ? `${icon('plus')} Add ${picked.size} garage${picked.size > 1 ? 's' : ''}` : 'Tick garages to add';
     };
@@ -511,6 +610,49 @@ function openLightbox(ids, start = 0) {
   }, { cls: 'lightbox', rebuild: false });
 }
 
+// Garage capacity: blank/0 = unlimited. "Full" ignores the vehicle given by exceptId.
+function isFull(g, exceptId) {
+  const cap = Number(g.capacity) || 0;
+  return !!cap && vehiclesIn(g.id).filter(x => x.id !== exceptId).length >= cap;
+}
+function pickSwapOut(g, occupants) {
+  return new Promise(resolve => {
+    let done = false;
+    const finish = r => { if (!done) { done = true; resolve(r); } };
+    openSheet((body, s) => {
+      s.onClose = () => finish(null);
+      body.innerHTML = `${sheetHead('Swap with which car?')}
+        <p class="hint" style="margin:-6px 0 12px">${esc(g.name)} is full. Pick the car that moves out.</p>
+        <div class="list">${occupants.map(o => `<button class="row" data-swap="${o.id}"><div class="thumb">${o.photos?.[0] ? imgTag(o.photos[0]) : icon('garage')}</div><div class="row-main"><div class="row-title">${esc(o.name)}</div><div class="row-sub">${esc([o.make, o.model].filter(Boolean).join(' '))}</div></div></button>`).join('')}</div>`;
+      wireClose(body);
+      $$('[data-swap]', body).forEach(b => b.addEventListener('click', async () => { finish(occupants.find(o => o.id === b.dataset.swap)); await closeSheet(); }));
+    }, { rebuild: false });
+  });
+}
+async function moveVehicle(v, toId) {
+  if ((v.garageId || '') === toId) return;
+  const now = Date.now();
+  if (!toId) {
+    await db.put('vehicles', { ...v, garageId: '', updatedAt: now });
+    await refreshAll(); toast('Moved to No garage'); return;
+  }
+  const g = garageById(toId);
+  if (!g) return;
+  if (!isFull(g, v.id)) {
+    await db.put('vehicles', { ...v, garageId: toId, updatedAt: now });
+    localStorage.setItem('lastGarageId', toId);
+    await refreshAll(); toast(`Moved to ${g.name}`); return;
+  }
+  const occ = vehiclesIn(toId).filter(o => o.id !== v.id);
+  let out = occ[0];
+  if (occ.length > 1) { out = await pickSwapOut(g, occ); if (!out) return; }
+  const from = garageById(v.garageId);
+  if (!confirm(`${g.name} is full. Swap "${v.name}" with "${out.name}"?\n\n"${out.name}" will go to ${from ? from.name : 'No garage'}.`)) return;
+  await db.putMany('vehicles', [{ ...v, garageId: toId, updatedAt: now }, { ...out, garageId: from ? from.id : '', updatedAt: now }]);
+  localStorage.setItem('lastGarageId', toId);
+  await refreshAll(); toast(`Swapped with ${out.name}`);
+}
+
 function openVehicle(id) {
   openSheet((body, s) => {
     const v = state.vehicles.find(x => x.id === id);
@@ -519,6 +661,8 @@ function openVehicle(id) {
     const facts = [
       ['Make', v.make], ['Model', v.model], ['Class', v.vclass], ['Colour', v.colour], ['Plate', v.plate],
       ['Garage', g ? `<button data-goto-garage="${g.id}">${esc(g.name)}</button>` : 'Not stored', true],
+      ['Price paid', v.pricePaid !== '' && v.pricePaid != null ? money(v.pricePaid) : ''],
+      ['Mods cost', v.modsCost !== '' && v.modsCost != null ? money(v.modsCost) : ''],
       ['Added', new Date(v.createdAt).toLocaleDateString()],
     ].filter(f => f[1]);
     body.innerHTML = `${sheetHead('Vehicle')}
@@ -527,9 +671,16 @@ function openVehicle(id) {
         <button class="star-btn ${v.favourite ? 'on' : ''}" data-fav aria-label="Favourite">${icon(v.favourite ? 'star' : 'starOff')}</button></div>
       <dl class="facts">${facts.map(([k, val, raw]) => `<dt>${k}</dt><dd>${raw ? val : esc(val)}</dd>`).join('')}</dl>
       ${v.notes ? `<div class="section-label">Mods & notes</div><div class="notes">${esc(v.notes)}</div>` : ''}
+      ${v.make || v.model ? vehicleLinks(v.make, v.model, catalogVehicleFor(v)?.[3]) : ''}
+      ${state.garages.length ? `<div class="section-label">Move to garage</div>
+      <div class="chips wrap" data-move>
+        <button class="chip ${v.garageId && g ? '' : 'on'}" data-move-to="">No garage</button>
+        ${state.garages.map(x => { const occ = vehiclesIn(x.id).filter(o => o.id !== v.id); const full = isFull(x, v.id); return `<button class="chip ${x.id === v.garageId ? 'on' : ''}" data-move-to="${x.id}">${esc(x.name)}${full ? ` <b>${esc(occ.map(o => o.name).join(', '))}</b>` : ''}</button>`; }).join('')}
+      </div>` : ''}
       <div class="btn-row"><button class="btn" data-edit>${icon('edit')} Edit</button><button class="btn danger" data-del>${icon('trash')} Delete</button></div>`;
     wireClose(body);
     wireCarousel(body, v.photos);
+    $$('[data-move-to]', body).forEach(b => b.addEventListener('click', () => moveVehicle(v, b.dataset.moveTo)));
     $('[data-fav]', body).onclick = async () => { await db.put('vehicles', { ...v, favourite: !v.favourite }); refreshAll(); };
     $('[data-edit]', body).onclick = () => vehicleForm(v);
     $('[data-goto-garage]', body)?.addEventListener('click', e => openGarage(e.currentTarget.dataset.gotoGarage));
@@ -588,7 +739,8 @@ function openOutfit(id) {
       <div class="detail-title"><div><h2>${esc(o.name)}</h2>${o.character ? `<p>${esc(o.character)}</p>` : ''}</div>
         <button class="star-btn ${o.favourite ? 'on' : ''}" data-fav aria-label="Favourite">${icon(o.favourite ? 'star' : 'starOff')}</button></div>
       ${o.tags?.length ? `<div class="tags">${o.tags.map(t => `<span class="tag accent">${esc(t)}</span>`).join('')}</div>` : ''}
-      ${o.notes ? `<div class="section-label">Pieces & notes</div><div class="notes">${esc(o.notes)}</div>` : ''}
+      ${(o.pieces || []).length ? `<div class="section-label">Pieces</div><dl class="facts pieces">${o.pieces.map(p => `<dt>${esc(p.slot)}</dt><dd>${esc(p.item)}${p.shop ? `<small>${esc(p.shop)}</small>` : ''}</dd>`).join('')}</dl>` : ''}
+      ${o.notes ? `<div class="section-label">${(o.pieces || []).length ? 'Notes' : 'Pieces & notes'}</div><div class="notes">${esc(o.notes)}</div>` : ''}
       <div class="btn-row" style="margin-top:14px"><button class="btn" data-edit>${icon('edit')} Edit</button><button class="btn danger" data-del>${icon('trash')} Delete</button></div>`;
     wireClose(body);
     wireCarousel(body, o.photos);
@@ -692,8 +844,10 @@ function openCropper(blob, aspect = 4 / 3) {
 /* ================= photo picker (camera or gallery) ================= */
 // Keeps existing photo ids plus new, not yet saved photos. First photo is the cover.
 // aspect: shape of the card the photo is shown in (4:3 vehicles and garages, 3:4 outfits).
-function photoPicker(container, existing = [], { max = 12, single = false, aspect = 4 / 3 } = {}) {
+// initial: optional not-yet-saved photo objects (from processImage) to start with.
+function photoPicker(container, existing = [], { max = 12, single = false, aspect = 4 / 3, initial = [] } = {}) {
   let items = existing.filter(Boolean).map(id => ({ id, saved: true }));
+  for (const photo of (initial || []).filter(Boolean)) if (!single || !items.length) items.push({ photo });
   const removed = [];
   let busy = 0;
   let pending = Promise.resolve();
@@ -815,10 +969,19 @@ async function submitGuard(e, picker, nameInput) {
 }
 
 // preset: starting values for a new vehicle, e.g. { make, model, vclass } from the library.
-function vehicleForm(v = null, presetGarage = '', preset = null) {
-  openSheet(body => {
-    const b = v || preset || {};
-    const gid = v ? v.garageId : presetGarage;
+// opts: { photos: [photoObj from processImage], openPicker: true to open the library picker on top }.
+function lastGarageDefault() {
+  const free = g => { const cap = Number(g.capacity) || 0; return !cap || vehiclesIn(g.id).length < cap; };
+  const last = garageById(localStorage.getItem('lastGarageId'));
+  if (last && free(last)) return last.id;
+  return state.garages.find(free)?.id || '';
+}
+const parseMoney = x => { const n = parseInt(String(x || '').replace(/[^\d]/g, ''), 10); return Number.isFinite(n) ? n : ''; };
+function vehicleForm(v = null, presetGarage = '', preset = null, opts = {}) {
+  const s = openSheet(body => {
+    const b = v || { ...(preset || {}) };
+    const gid = v ? v.garageId : (presetGarage || lastGarageDefault());
+    if (!v && !b.vclass) { const lc = localStorage.getItem('lastVclass'); if (lc) b.vclass = lc; }
     const classes = b.vclass && !VEHICLE_CLASSES.includes(b.vclass) ? [...VEHICLE_CLASSES, b.vclass] : VEHICLE_CLASSES;
     body.innerHTML = formShell(v ? 'Edit vehicle' : 'New vehicle', `
       <button type="button" class="btn block lib-pick" data-pick>${icon('book')} Pick model from library</button>
@@ -832,10 +995,14 @@ function vehicleForm(v = null, presetGarage = '', preset = null) {
         <label class="field"><span>Garage</span><select name="garageId"><option value="">No garage</option>${state.garages.map(g => `<option value="${g.id}" ${gid === g.id ? 'selected' : ''}>${esc(g.name)}${garageFullLabel(g, v)}</option>`).join('')}</select></label>
         ${field('Plate', 'plate', b.plate, 'text', 'autocomplete="off" style="text-transform:uppercase"')}
       </div>
+      <div class="two">
+        <label class="field"><span>Price paid ($)</span><input name="pricePaid" type="text" inputmode="numeric" autocomplete="off" placeholder="0" value="${esc(b.pricePaid ?? '')}"></label>
+        <label class="field"><span>Mods cost ($)</span><input name="modsCost" type="text" inputmode="numeric" autocomplete="off" placeholder="0" value="${esc(b.modsCost ?? '')}"></label>
+      </div>
       <label class="field"><span>Mods & notes</span><textarea name="notes" placeholder="Upgrades, livery, where you got it…">${esc(b.notes)}</textarea></label>
       <label class="toggle"><input type="checkbox" name="favourite" ${b.favourite ? 'checked' : ''}> Favourite</label>`, v);
     wireClose(body);
-    const picker = photoPicker($('[data-photos]', body), v?.photos);
+    const picker = photoPicker($('[data-photos]', body), v?.photos, { initial: opts.photos });
     const form = $('form', body);
     $('[data-pick]', body).onclick = () => openCatalogPicker('vehicles', ([make, model, vclass]) => {
       const oldAuto = [form.make.value, form.model.value].filter(Boolean).join(' ');
@@ -851,16 +1018,28 @@ function vehicleForm(v = null, presetGarage = '', preset = null) {
         ...(v || { id: uid(), createdAt: Date.now() }),
         name: fd.get('name').trim(), make: fd.get('make').trim(), model: fd.get('model').trim(),
         vclass: fd.get('vclass'), colour: fd.get('colour').trim(), plate: fd.get('plate').trim().toUpperCase(),
+        pricePaid: parseMoney(fd.get('pricePaid')), modsCost: parseMoney(fd.get('modsCost')),
         garageId: fd.get('garageId'), notes: fd.get('notes').trim(), favourite: fd.get('favourite') === 'on',
         updatedAt: Date.now(),
       };
+      const tg = rec.garageId && garageById(rec.garageId);
+      if (tg && isFull(tg, rec.id) && !confirm(`${tg.name} is full. Save anyway?`)) {
+        const sb = $('button[type=submit]', form); sb.disabled = false; sb.textContent = v ? 'Save changes' : 'Save';
+        return;
+      }
       rec.photos = await picker.commit();
       await db.put('vehicles', rec);
+      const wl = state.wishlist.find(w => w.id === vKey(rec.make, rec.model));
+      const ticked = !!wl && !v;
+      if (ticked) await db.del('wishlist', wl.id);
+      if (rec.garageId) localStorage.setItem('lastGarageId', rec.garageId);
+      if (rec.vclass) localStorage.setItem('lastVclass', rec.vclass);
       await closeSheet();
       await refreshAll();
-      toast(v ? 'Vehicle updated' : 'Vehicle registered');
+      toast(ticked ? 'Ticked off your wishlist' : v ? 'Vehicle updated' : 'Vehicle registered');
     });
   }, { rebuild: false });
+  if (opts.openPicker) $('[data-pick]', s.body).click();
 }
 function garageFullLabel(g, v) {
   const cap = Number(g.capacity) || 0;
@@ -869,7 +1048,7 @@ function garageFullLabel(g, v) {
   return n >= cap ? ' (full)' : ` (${cap - n} free)`;
 }
 
-function garageForm(g = null, preset = null) {
+function garageForm(g = null, preset = null, opts = {}) {
   openSheet(body => {
     const b = g || (preset ? catalogGarageFields(preset) : {});
     body.innerHTML = formShell(g ? 'Edit garage' : 'New garage', `
@@ -878,7 +1057,7 @@ function garageForm(g = null, preset = null) {
       <div class="two">${field('Location / area', 'location', b.location, 'text', 'autocomplete="off"')}${field('Spaces', 'capacity', b.capacity, 'number', 'inputmode="numeric" min="0"')}</div>
       <label class="field"><span>Notes</span><textarea name="notes" placeholder="Price paid, upgrades, access…">${esc(b.notes)}</textarea></label>`, g);
     wireClose(body);
-    const picker = photoPicker($('[data-photos]', body), [g?.photoId], { single: true });
+    const picker = photoPicker($('[data-photos]', body), [g?.photoId], { single: true, initial: opts.photos });
     const form = $('form', body);
     $('[data-pick]', body).onclick = () => openCatalogPicker('garages', item => {
       const f = catalogGarageFields(item);
@@ -904,15 +1083,19 @@ function garageForm(g = null, preset = null) {
   }, { rebuild: false });
 }
 
-function outfitForm(o = null) {
+const OUTFIT_SLOTS = ['Hat', 'Glasses', 'Top', 'Legs', 'Shoes', 'Accessories'];
+function outfitForm(o = null, opts = {}) {
   openSheet(body => {
     body.innerHTML = formShell(o ? 'Edit outfit' : 'New outfit', `
       ${field('Outfit name *', 'name', o?.name, 'text', 'autocomplete="off" placeholder="The name you saved it as"')}
-      <div class="two">${field('Character', 'character', o?.character, 'text', 'autocomplete="off"')}${field('Tags', 'tags', o?.tags?.join(', '), 'text', 'autocomplete="off" placeholder="heist, beach"')}</div>
-      <label class="field"><span>Pieces & notes</span><textarea name="notes" placeholder="Top, legs, shoes, hat, where to buy…">${esc(o?.notes)}</textarea></label>
+      <div class="two">${field('Character', 'character', o ? o.character : (localStorage.getItem('lastCharacter') || ''), 'text', 'autocomplete="off" list="char-list"')}${field('Tags', 'tags', o?.tags?.join(', '), 'text', 'autocomplete="off" placeholder="heist, beach"')}</div>
+      <datalist id="char-list">${[...new Set(['Jason', 'Lucia', ...state.outfits.map(x => x.character).filter(Boolean)])].map(c => `<option value="${esc(c)}">`).join('')}</datalist>
+      <div class="section-label">Pieces</div>
+      <div class="piece-rows">${OUTFIT_SLOTS.map((sl, i) => { const p = (o?.pieces || []).find(x => x.slot === sl) || {}; return `<div class="piece-row"><span>${sl}</span><input name="pi${i}" type="text" autocomplete="off" placeholder="Item" value="${esc(p.item)}" aria-label="${sl} item"><input name="ps${i}" type="text" autocomplete="off" placeholder="Shop (optional)" value="${esc(p.shop)}" aria-label="${sl} shop"></div>`; }).join('')}</div>
+      <label class="field"><span>Notes</span><textarea name="notes" placeholder="Anything else, where to buy…">${esc(o?.notes)}</textarea></label>
       <label class="toggle"><input type="checkbox" name="favourite" ${o?.favourite ? 'checked' : ''}> Favourite</label>`, o);
     wireClose(body);
-    const picker = photoPicker($('[data-photos]', body), o?.photos, { aspect: 3 / 4 });
+    const picker = photoPicker($('[data-photos]', body), o?.photos, { aspect: 3 / 4, initial: opts.photos });
     const form = $('form', body);
     form.addEventListener('submit', async e => {
       if (!await submitGuard(e, picker, form.name)) return;
@@ -921,10 +1104,12 @@ function outfitForm(o = null) {
         ...(o || { id: uid(), createdAt: Date.now() }),
         name: fd.get('name').trim(), character: fd.get('character').trim(),
         tags: fd.get('tags').split(',').map(t => t.trim()).filter(Boolean),
+        pieces: OUTFIT_SLOTS.map((slot, i) => ({ slot, item: fd.get('pi' + i).trim(), shop: fd.get('ps' + i).trim() })).filter(p => p.item || p.shop),
         notes: fd.get('notes').trim(), favourite: fd.get('favourite') === 'on', updatedAt: Date.now(),
       };
       rec.photos = await picker.commit();
       await db.put('outfits', rec);
+      if (rec.character) localStorage.setItem('lastCharacter', rec.character);
       await closeSheet();
       await refreshAll();
       toast(o ? 'Outfit updated' : 'Outfit saved');
@@ -936,24 +1121,30 @@ function outfitForm(o = null) {
 const blobToDataURL = b => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(b); });
 
 async function exportBackup() {
+  const ok = await doExport();
+  if (ok) { localStorage.setItem('lastBackupAt', String(Date.now())); localStorage.removeItem('backupSnoozeUntil'); renderView(); }
+  return ok;
+}
+async function doExport() {
   toast('Building backup…');
   const photos = await db.all('photos');
   const data = {
     app: 'stashbook', version: 1, exportedAt: new Date().toISOString(),
-    garages: state.garages, vehicles: state.vehicles, outfits: state.outfits,
+    garages: state.garages, vehicles: state.vehicles, outfits: state.outfits, wishlist: state.wishlist,
     photos: await Promise.all(photos.map(async p => ({ id: p.id, createdAt: p.createdAt, full: await blobToDataURL(p.full), thumb: await blobToDataURL(p.thumb) }))),
   };
   const name = `stashbook-backup-${new Date().toISOString().slice(0, 10)}.json`;
   const file = new File([JSON.stringify(data)], name, { type: 'application/json' });
   if (navigator.canShare?.({ files: [file] })) {
-    try { await navigator.share({ files: [file], title: 'Stashbook backup' }); return; }
-    catch (e) { if (e.name === 'AbortError') return; }
+    try { await navigator.share({ files: [file], title: 'Stashbook backup' }); return true; }
+    catch (e) { if (e.name === 'AbortError') return false; }
   }
   const a = document.createElement('a');
   a.href = URL.createObjectURL(file);
   a.download = name;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  return true;
 }
 
 async function importBackup(file) {
@@ -972,6 +1163,7 @@ async function importBackup(file) {
   await db.putMany('garages', data.garages || []);
   await db.putMany('vehicles', data.vehicles || []);
   await db.putMany('outfits', data.outfits || []);
+  await db.putMany('wishlist', data.wishlist || []);
   await refreshAll();
   toast(`Imported ${n} items`);
 }
@@ -982,20 +1174,23 @@ function openSettings() {
     const persisted = await navigator.storage?.persisted?.().catch(() => false);
     const mb = b => (b / 1048576).toFixed(1) + ' MB';
     const photoCount = (await db.all('photos')).length;
+    const lastBk = Number(localStorage.getItem('lastBackupAt')) || 0;
     body.innerHTML = `${sheetHead('Settings & backup')}
       <div class="setting-row"><div>Saved on this device<small>${state.garages.length} garages · ${state.vehicles.length} vehicles · ${state.outfits.length} outfits · ${photoCount} photos</small></div></div>
       ${est ? `<div class="setting-row"><div>Storage used<small>${mb(est.usage || 0)} of about ${mb(est.quota || 0)} available</small></div></div>` : ''}
       <div class="setting-row"><div>Protected storage<small>${persisted ? 'On: the phone will not clear your data to free space.' : 'Off: the phone may clear data if it runs very low on space.'}</small></div>
         ${persisted ? '' : '<button class="btn" data-persist>Turn on</button>'}</div>
       <div class="section-label">Backup</div>
-      <p class="hint" style="margin:0 0 12px">Everything is stored only on this phone. Export a backup now and then, or before you switch phones or clear browser data.</p>
+      <p class="hint" style="margin:0 0 12px">Everything is stored only on this phone. Export a backup now and then, or before you switch phones or clear browser data. Tip: Export, then Share and pick Drive to save it to Google Drive.</p>
+      <p class="hint" style="margin:0 0 12px">Last backup: ${lastBk ? esc(new Date(lastBk).toLocaleString()) : 'never'}</p>
       <div class="btn-row" style="margin-bottom:10px">
         <button class="btn" data-export>${icon('download')} Export</button>
         <label class="btn">${icon('upload')} Import<input type="file" accept="application/json,.json" hidden data-import></label>
       </div>
-      <p class="hint" style="margin-top:18px">Stashbook is a fan-made personal log. Not affiliated with any game publisher.</p>`;
+      <p class="hint" style="margin-top:18px">Tip: install Stashbook, then share screenshots to it from your gallery.</p>
+      <p class="hint" style="margin-top:10px">Stashbook is a fan-made personal log. Not affiliated with any game publisher.</p>`;
     wireClose(body);
-    $('[data-export]', body).onclick = exportBackup;
+    $('[data-export]', body).onclick = async () => { if (await exportBackup()) closeSheet(); };
     $('[data-import]', body).onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) importBackup(f); };
     $('[data-persist]', body)?.addEventListener('click', async () => {
       const ok = await navigator.storage?.persist?.();
@@ -1007,16 +1202,20 @@ function openSettings() {
 
 /* ================= global wiring ================= */
 document.addEventListener('click', e => {
-  const t = e.target.closest('[data-open-vehicle],[data-open-garage],[data-open-outfit],[data-filter],[data-act],[data-lib-v],[data-lib-g],[data-lib-kind],[data-lib-cls]');
+  const t = e.target.closest('[data-open-vehicle],[data-open-garage],[data-open-outfit],[data-filter],[data-cfilter],[data-act],[data-lib-v],[data-lib-g],[data-lib-kind],[data-lib-cls]');
   // Sheets wire their own buttons; this only handles the main screen.
   if (!t || !t.closest('#view')) return;
   if (t.dataset.openVehicle) openVehicle(t.dataset.openVehicle);
   else if (t.dataset.openGarage) openGarage(t.dataset.openGarage);
   else if (t.dataset.openOutfit) openOutfit(t.dataset.openOutfit);
+  else if (t.dataset.cfilter) { state.charFilter = t.dataset.cfilter; renderView(); }
   else if (t.dataset.filter) { state.garageFilter = t.dataset.filter; renderView(); }
+  else if (t.dataset.act === 'backup-now') exportBackup();
+  else if (t.dataset.act === 'backup-later') { localStorage.setItem('backupSnoozeUntil', String(Date.now() + 3 * DAY)); renderView(); }
   else if (t.dataset.act === 'add-vehicle') vehicleForm();
   else if (t.dataset.act === 'add-garage') garageForm();
   else if (t.dataset.act === 'quick-garages') openQuickAddGarages();
+  else if (t.dataset.act === 'toggle-locked') { state.showLocked = !state.showLocked; renderView(); }
   else if (t.dataset.act === 'add-outfit') outfitForm();
   else if (t.dataset.libV) openLibraryVehicle(Number(t.dataset.libV));
   else if (t.dataset.libG) openLibraryGarage(Number(t.dataset.libG));
@@ -1037,12 +1236,71 @@ $$('.tabs button').forEach(b => b.addEventListener('click', () => {
 $$('[data-icon]').forEach(el => { el.innerHTML = icon(el.dataset.icon); });
 $('#fab').innerHTML = icon('plus');
 $('#settingsBtn').innerHTML = icon('gear');
-$('#fab').addEventListener('click', () => ({ garages: openQuickAddGarages, vehicles: () => vehicleForm(), outfits: () => outfitForm() })[state.tab]());
+// Vehicles: open the camera straight away (the click must happen synchronously to count as a user gesture).
+const cam = document.createElement('input');
+cam.type = 'file'; cam.accept = 'image/*'; cam.setAttribute('capture', 'environment'); cam.hidden = true;
+document.body.append(cam);
+cam.addEventListener('change', async () => {
+  const file = cam.files[0];
+  cam.value = '';
+  if (!file) return;
+  try {
+    const cropped = await openCropper(file, 4 / 3);
+    const photo = await processImage(cropped || file);
+    vehicleForm(null, '', null, { photos: [photo], openPicker: true });
+  } catch (e) { console.error(e); toast('Could not read that image'); }
+});
+$('#fab').addEventListener('click', () => {
+  if (state.tab === 'vehicles') cam.click();
+  else ({ garages: openQuickAddGarages, outfits: () => outfitForm() })[state.tab]?.();
+});
 $('#settingsBtn').addEventListener('click', openSettings);
+$('#chapterBtn').addEventListener('click', openChapterPicker);
+
+/* ================= photos shared into the app (Web Share Target) ================= */
+async function readShareInbox() {
+  const blobs = [];
+  try {
+    const cache = await caches.open('stashbook-share-inbox');
+    const keys = await cache.keys();
+    keys.sort((a, b) => a.url.localeCompare(b.url, undefined, { numeric: true }));
+    for (const k of keys) { const r = await cache.match(k); if (r) blobs.push(await r.blob()); await cache.delete(k); }
+  } catch (e) { console.warn('share inbox', e); }
+  return blobs;
+}
+async function handleShare() {
+  const blobs = await readShareInbox();
+  history.replaceState(history.state, '', location.pathname + location.hash);
+  if (!blobs.length) { toast('No photos received'); return; }
+  openSheet(body => {
+    body.innerHTML = `${sheetHead('Add shared photo')}
+      <p class="hint" style="margin:-6px 0 12px">${blobs.length} photo${blobs.length > 1 ? 's' : ''} received. What are they for?</p>
+      <div class="btn-row"><button class="btn" data-share="vehicle">Vehicle</button><button class="btn" data-share="outfit">Outfit</button><button class="btn" data-share="garage">Garage</button></div>`;
+    wireClose(body);
+    $$('[data-share]', body).forEach(btn => btn.onclick = async () => {
+      const kind = btn.dataset.share;
+      await closeSheet();
+      try {
+        const aspect = kind === 'outfit' ? 3 / 4 : 4 / 3;
+        const photos = [];
+        if (blobs.length === 1) {
+          const cropped = await openCropper(blobs[0], aspect);
+          photos.push(await processImage(cropped || blobs[0]));
+        } else {
+          for (const b of blobs) photos.push(await processImage(b));
+        }
+        if (kind === 'vehicle') vehicleForm(null, '', null, { photos });
+        else if (kind === 'outfit') outfitForm(null, { photos });
+        else garageForm(null, null, { photos });
+      } catch (e) { console.warn(e); toast('Could not read that photo'); }
+    });
+  });
+}
 
 (async () => {
   await Promise.all([load(), loadCatalog()]);
   renderView();
+  if (new URLSearchParams(location.search).has('share')) handleShare();
   // Ask once to keep data safe from automatic cleanup (silently granted for installed apps on Android).
   navigator.storage?.persist?.().catch(() => {});
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {

@@ -1,7 +1,7 @@
 // Tiny IndexedDB wrapper. Everything lives on the device; nothing is uploaded.
 const DB_NAME = 'stashbook';
-const DB_VERSION = 1;
-export const STORES = ['garages', 'vehicles', 'outfits', 'photos'];
+const DB_VERSION = 2;
+export const STORES = ['garages', 'vehicles', 'outfits', 'photos', 'wishlist'];
 
 let dbPromise;
 function open() {
