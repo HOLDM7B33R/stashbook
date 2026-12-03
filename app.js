@@ -405,7 +405,18 @@ function libGarageRow(it, i) {
   return `<button class="lib-row ${lockedFor(it) ? 'is-locked' : ''}" data-lib-g="${i}"><div class="lib-main"><b>${esc(it.name)}</b><small>${esc(meta)}</small></div>
     ${lockedFor(it) ? chapterTag(it) : ''}<span class="tag">${esc(it.type)}</span>${ownedGarages(it).length ? `<span class="owned" title="Owned">${icon('check')}</span>` : ''}</button>`;
 }
-const libRows = (kind, list) => kind === 'vehicles' ? list.map(([it, i]) => libVehicleRow(it, i)).join('') : withChapterHeads(list, libGarageRow);
+const libRows = (kind, list, grouped) => kind === 'vehicles' ? (grouped ? withClassHeads(list) : list.map(([it, i]) => libVehicleRow(it, i)).join('')) : withChapterHeads(list, libGarageRow);
+// Vehicles grouped by class (A to Z), models A to Z inside, with "owned of total" on each heading.
+function withClassHeads(list) {
+  const groups = new Map();
+  for (const e of list) { const c = e[0][2] || 'Other'; if (!groups.has(c)) groups.set(c, []); groups.get(c).push(e); }
+  return [...groups.keys()].sort().map(c => {
+    const all = state.catalog.vehicles.filter(v => (v[2] || 'Other') === c);
+    const own = all.filter(v => isOwned('vehicles', v)).length;
+    const rows = groups.get(c).sort((a, b) => a[0][1].localeCompare(b[0][1]));
+    return `<div class="ch-head"><span>${esc(c)}</span><span class="ch-count">${own} / ${all.length}</span></div>` + rows.map(([it, i]) => libVehicleRow(it, i)).join('');
+  }).join('');
+}
 // Garages are sorted by chapter; put a small heading above each chapter's group.
 function withChapterHeads(list, row) {
   let last;
@@ -417,7 +428,8 @@ function withChapterHeads(list, row) {
 }
 const classChips = cls => {
   const classes = [...new Set(state.catalog.vehicles.map(v => v[2]).filter(Boolean))].sort();
-  return `<div class="chips">${['all', ...classes].map(c => `<button class="chip ${cls === c ? 'on' : ''}" data-lib-cls="${esc(c)}">${c === 'all' ? 'All' : esc(c)}</button>`).join('')}</div>`;
+  const n = c => state.catalog.vehicles.filter(v => c === 'all' || v[2] === c).length;
+  return `<div class="chips">${['all', ...classes].map(c => `<button class="chip ${cls === c ? 'on' : ''}" data-lib-cls="${esc(c)}">${c === 'all' ? 'All classes' : esc(c)}<b>${n(c)}</b></button>`).join('')}</div>`;
 };
 
 function viewLibrary() {
@@ -426,14 +438,18 @@ function viewLibrary() {
   if (!cat.length) return seg + emptyState('book', 'Library not loaded', 'Open the app once while online so the library can download.');
   const owned = cat.filter(it => isOwned(kind, it)).length;
   const list = filterCatalog(kind, state.q.library, kind === 'vehicles' ? L.cls : 'all', L.show);
-  const show = `<select data-lib-show aria-label="Show">${[['all', 'All'], ['owned', 'Owned'], ['missing', 'Missing'], ...(kind === 'vehicles' ? [['wishlist', 'Wishlist']] : [])].map(([v, t]) => `<option value="${v}" ${L.show === v ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
+  const wishN = kind === 'vehicles' ? cat.filter(it => wishFor(it)).length : 0;
+  const shows = [['all', 'All', cat.length], ['owned', 'Owned', owned], ['missing', 'Missing', cat.length - owned], ...(kind === 'vehicles' ? [['wishlist', 'Wishlist', wishN]] : [])];
+  const show = `<div class="show-seg" role="tablist" style="grid-template-columns:repeat(${shows.length},1fr)">${shows.map(([v, t, c]) => `<button role="tab" aria-selected="${L.show === v}" class="${L.show === v ? 'on' : ''}" data-lib-show="${v}">${t}<small>${c}</small></button>`).join('')}</div>`;
+  const emptyMsg = L.show === 'owned' ? 'Nothing owned here yet. Tap a model under All to add it.' : L.show === 'wishlist' ? 'No wishlist yet. Open a model and tap "Want it".' : 'No matches.';
   return `${seg}
     <div class="lib-progress"><div><strong>${owned}</strong> of ${cat.length} ${kind === 'vehicles' ? 'models' : 'garages & safehouses'} owned</div>
       <div class="cap"><i style="width:${cat.length ? owned / cat.length * 100 : 0}%"></i></div></div>
     ${kind === 'garages' ? `<div class="btn-row" style="margin-bottom:12px"><button class="btn primary" data-act="quick-garages">${icon('plus')} Quick add</button><button class="btn" data-act="garage-map">${icon('pin')} Map</button></div>` : ''}
-    ${searchBar(kind === 'vehicles' ? 'Search model or make' : 'Search garages or areas', show)}
+    ${searchBar(kind === 'vehicles' ? 'Search model or make' : 'Search garages or areas')}
+    ${show}
     ${kind === 'vehicles' ? classChips(L.cls) : ''}
-    <div class="lib-list">${libRows(kind, list) || '<p class="empty">No matches.</p>'}</div>
+    <div class="lib-list">${libRows(kind, list, L.cls === 'all') || `<p class="empty">${emptyMsg}</p>`}</div>
     ${kind === 'garages' && lockedNote() ? `<button class="locked-note" data-act="toggle-locked">${state.showLocked ? 'Hide garages from later chapters' : esc(lockedNote()) + ' Show them'}</button>` : ''}
     <p class="hint lib-src">${esc(state.catalog.note || '')} ${state.catalog.updated ? 'Updated ' + esc(state.catalog.updated) + '.' : ''} Tap anything to add it.</p>`;
 }
@@ -1290,7 +1306,7 @@ function openSettings() {
 
 /* ================= global wiring ================= */
 document.addEventListener('click', e => {
-  const t = e.target.closest('[data-open-vehicle],[data-open-garage],[data-open-outfit],[data-filter],[data-cfilter],[data-act],[data-lib-v],[data-lib-g],[data-lib-kind],[data-lib-cls]');
+  const t = e.target.closest('[data-open-vehicle],[data-open-garage],[data-open-outfit],[data-filter],[data-cfilter],[data-act],[data-lib-v],[data-lib-g],[data-lib-kind],[data-lib-cls],[data-lib-show]');
   // Sheets wire their own buttons; this only handles the main screen.
   if (!t || !t.closest('#view')) return;
   if (t.dataset.openVehicle) openVehicle(t.dataset.openVehicle);
@@ -1308,12 +1324,12 @@ document.addEventListener('click', e => {
   else if (t.dataset.act === 'add-outfit') outfitForm();
   else if (t.dataset.libV) openLibraryVehicle(Number(t.dataset.libV));
   else if (t.dataset.libG) openLibraryGarage(Number(t.dataset.libG));
-  else if (t.dataset.libKind) { state.lib.kind = t.dataset.libKind; state.q.library = ''; renderView(); }
+  else if (t.dataset.libKind) { state.lib.kind = t.dataset.libKind; state.q.library = ''; if (state.lib.show === 'wishlist') state.lib.show = 'all'; renderView(); }
   else if (t.dataset.libCls) { state.lib.cls = t.dataset.libCls; renderView(); }
+  else if (t.dataset.libShow) { state.lib.show = t.dataset.libShow; renderView(); }
 });
 document.addEventListener('change', e => {
-  if (e.target.matches('[data-lib-show]')) { state.lib.show = e.target.value; renderView(); }
-  else if (e.target.matches('[data-sort]')) { state.sort = e.target.value; localStorage.setItem('sort', state.sort); renderView(); }
+  if (e.target.matches('[data-sort]')) { state.sort = e.target.value; localStorage.setItem('sort', state.sort); renderView(); }
 });
 
 $$('.tabs button').forEach(b => b.addEventListener('click', () => {
@@ -1396,3 +1412,9 @@ async function handleShare() {
     navigator.serviceWorker.register('sw.js').catch(e => console.warn('SW', e));
   }
 })();
+
+// Keep sticky list headings just below the sticky app header.
+{
+  const top = document.querySelector('.top');
+  if (top && 'ResizeObserver' in window) new ResizeObserver(() => document.documentElement.style.setProperty('--top-h', top.offsetHeight + 'px')).observe(top);
+}
