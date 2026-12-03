@@ -303,7 +303,7 @@ function viewVehicles() {
 const soldChip = f => `<button class="chip ${f === 'sold' ? 'on' : ''}" data-filter="sold">Sold<b>${state.sold.length}</b></button>`;
 const costOf = v => (Number(v.pricePaid) || 0) + (Number(v.modsCost) || 0);
 function viewSold(q) {
-  const list = state.sold.filter(v => !q || norm([v.name, v.make, v.model, v.vclass, v.plate, v.notes].join(' ')).includes(q));
+  const list = state.sold.filter(v => !q || norm([v.name, v.make, v.model, v.vclass, v.plate, v.notes, v.soldNote].join(' ')).includes(q));
   const takings = state.sold.reduce((n, v) => n + (Number(v.soldPrice) || 0), 0);
   const priced = state.sold.filter(v => v.soldPrice !== '' && v.soldPrice != null);
   const profit = priced.reduce((n, v) => n + (Number(v.soldPrice) || 0) - costOf(v), 0);
@@ -367,6 +367,7 @@ async function loadCatalog() {
 const vKey = (make, model) => norm(make).trim() + '|' + norm(model).trim();
 const wishFor = ([make, model]) => state.wishlist.find(w => w.id === vKey(make, model));
 const ownedVehicles = ([make, model]) => state.vehicles.filter(v => vKey(v.make, v.model) === vKey(make, model));
+const soldVehicles = ([make, model]) => state.sold.filter(v => vKey(v.make, v.model) === vKey(make, model));
 const ownedGarages = item => state.garages.filter(g => norm(g.name).trim() === norm(item.name).trim());
 const isOwned = (kind, it) => (kind === 'vehicles' ? ownedVehicles(it) : ownedGarages(it)).length > 0;
 const money = n => '$' + Number(n).toLocaleString('en-US');
@@ -424,6 +425,7 @@ function libVehicleRow(it, i) {
   const n = ownedVehicles(it).length;
   return `<button class="lib-row" data-lib-v="${i}"><div class="lib-main"><b>${esc(model)}</b><small>${esc([make, vclass].filter(Boolean).join(' · '))}</small></div>
     ${wishFor(it) ? `<span class="wished" title="On your wishlist">${icon('star')}</span>` : ''}
+    ${!n && soldVehicles(it).length ? '<span class="tag sold-tag" title="You sold one before">Sold</span>' : ''}
     ${n ? `<span class="owned" title="Owned">${icon('check')}${n > 1 ? n : ''}</span>` : ''}</button>`;
 }
 function libGarageRow(it, i) {
@@ -490,8 +492,9 @@ function openLibraryVehicle(i) {
     const wish = wishFor(it);
     body.innerHTML = `${sheetHead('Library')}
       <div class="detail-title"><div><h2>${esc(model)}</h2><p>${esc(make)}</p></div></div>
-      <div class="tags">${vclass ? `<span class="tag accent">${esc(vclass)}</span>` : ''}<span class="tag">${mine.length ? `You own ${mine.length}` : 'Not owned yet'}</span></div>
+      <div class="tags">${vclass ? `<span class="tag accent">${esc(vclass)}</span>` : ''}<span class="tag">${mine.length ? `You own ${mine.length}` : 'Not owned yet'}</span>${soldVehicles(it).length ? `<span class="tag sold-tag">Sold ${soldVehicles(it).length} before</span>` : ''}</div>
       ${mine.length ? `<div class="mini-grid">${mine.map(v => vehicleCard(v, true)).join('')}</div>` : ''}
+      ${soldVehicles(it).length ? `<div class="section-label">Sold before</div><div class="mini-grid">${soldVehicles(it).map(v => vehicleCard(v, true)).join('')}</div>` : ''}
       <button class="btn block wish-btn ${wish ? 'on' : ''}" data-wish aria-pressed="${wish ? 'true' : 'false'}">${icon(wish ? 'star' : 'starOff')} ${wish ? 'On your wishlist' : 'Want it'}</button>
       ${wish ? `<label class="field"><span>Where to find it</span><input type="text" data-wish-note maxlength="200" value="${esc(wish.note || '')}" placeholder="e.g. Sold at the docks"></label>` : ''}
       ${vehicleLinks(make, model, page)}
@@ -802,6 +805,7 @@ function openVehicle(id) {
       const hasPrice = v.soldPrice !== '' && v.soldPrice != null;
       facts.push(['Sold', new Date(v.soldAt).toLocaleDateString()]);
       if (hasPrice) facts.push(['Sold for', money(v.soldPrice)]);
+      if (v.soldNote) facts.push(['Sold to / at', v.soldNote]);
       if (hasPrice && costOf(v)) { const p = Number(v.soldPrice) - costOf(v); facts.push([p < 0 ? 'Loss' : 'Profit', money(Math.abs(p))]); }
     }
     body.innerHTML = `${sheetHead('Vehicle')}
@@ -825,7 +829,7 @@ function openVehicle(id) {
     wireCarousel(body, v.photos);
     $('[data-sell]', body)?.addEventListener('click', () => sellVehicle(v));
     $('[data-unsell]', body)?.addEventListener('click', async () => {
-      const { soldAt, soldPrice, ...rest } = v;
+      const { soldAt, soldPrice, soldNote, ...rest } = v;
       await db.put('vehicles', { ...rest, garageId: '', updatedAt: Date.now() });
       await closeSheet();
       await refreshAll();
@@ -854,13 +858,15 @@ function sellVehicle(v) {
       <form>
         <label class="field"><span>Sold for (optional)</span><input name="soldPrice" inputmode="numeric" placeholder="e.g. 45,000" autocomplete="off"></label>
         ${costOf(v) ? `<p class="hint" style="margin:-4px 0 14px">You paid ${money(costOf(v))} including mods.</p>` : ''}
+        <label class="field"><span>Where or who to (optional)</span><input name="soldNote" maxlength="200" placeholder="e.g. Los Santos Customs, or a friend" autocomplete="off"></label>
         <button class="btn primary block" type="submit">Mark as sold</button>
       </form>`;
     wireClose(body);
     $('form', body).addEventListener('submit', async e => {
       e.preventDefault();
       const soldPrice = parseMoney(e.target.soldPrice.value);
-      await db.put('vehicles', { ...v, soldAt: Date.now(), soldPrice, garageId: '', favourite: false, updatedAt: Date.now() });
+      const soldNote = e.target.soldNote.value.trim();
+      await db.put('vehicles', { ...v, soldAt: Date.now(), soldPrice, soldNote, garageId: '', favourite: false, updatedAt: Date.now() });
       await closeSheet(); await closeSheet();
       await refreshAll();
       toast(`${v.name} marked as sold`);

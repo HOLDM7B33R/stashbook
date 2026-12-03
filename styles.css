@@ -395,3 +395,4 @@ ul.details li::marker { color: var(--pink); }
 .card:has(.sold-badge) .thumb { filter: grayscale(.7) brightness(.8); }
 .sold-note { background: var(--surface-2); border-radius: 12px; padding: 10px 12px; color: var(--muted); font-size: 13.5px; margin: 0 0 14px; }
 .stat strong.neg { color: #ff6b6b; }
+.tag.sold-tag { color: #ffb37a; border-color: #ffb37a55; }
