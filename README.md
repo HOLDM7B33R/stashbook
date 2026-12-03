@@ -13,6 +13,7 @@ Personal companion log for your game save: garages, registered vehicles and save
 - **Garage map**: every garage on a map of Leonida, with your own garages in pink; zoom, "Mine only", and a small map on each garage's page. Pins are exact for 8 garages, street-level for 6 and a rough area (dashed ring) for 12. Each garage also has a "Good to know" list. Map image: GTA VI Map Tiles, [gtadb.org and all contributors](https://github.com/rolux/gtadb.org), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), joined into `map/leonida.jpg`.
 - **Wishlist**: star library vehicles you want, with a note on where to find them; it ticks off when you add one.
 - **Value**: price paid and mods cost per vehicle, with a collection total.
+- **Sold it**: mark a vehicle as sold (with an optional sale price). It frees its garage space, leaves the collection counts, and moves to a **Sold** list with total takings and profit. Undo sale puts it back.
 - **Outfit pieces**: hat, glasses, top, legs, shoes, accessories, each with a shop; filter outfits by character.
 - **Share in**: once installed, share a screenshot from your gallery to Stashbook to add it as a vehicle, outfit or garage.
 - **Backup reminder**: a banner if you haven't exported in two weeks.

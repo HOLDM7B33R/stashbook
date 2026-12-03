@@ -27,6 +27,7 @@ const ICONS = {
 ICONS.book = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5"/><path d="M8 7.5h8M8 11h5"/></svg>';
 ICONS.check = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>';
 ICONS.pin = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>';
+ICONS.money = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="6" width="19" height="12" rx="2"/><circle cx="12" cy="12" r="2.6"/><path d="M6 9.5v5M18 9.5v5"/></svg>';
 const icon = n => ICONS[n] || '';
 
 const VEHICLE_CLASSES = ['Super', 'Sports', 'Muscle', 'Coupe', 'Sedan', 'SUV', 'Pickup', 'Off-Road', 'Van', 'Truck', 'Motorcycle', 'Boat', 'Aircraft', 'Emergency', 'Military', 'Utility', 'Industrial', 'Transport', 'Standout', 'Other'];
@@ -51,11 +52,15 @@ const state = {
   showLocked: false,
   catalog: { vehicles: [], garages: [] },
   sort: localStorage.getItem('sort') || 'recent',
-  garages: [], vehicles: [], outfits: [], wishlist: [],
+  garages: [], vehicles: [], sold: [], outfits: [], wishlist: [],
 };
 
 async function load() {
-  [state.garages, state.vehicles, state.outfits, state.wishlist] = await Promise.all(['garages', 'vehicles', 'outfits', 'wishlist'].map(s => db.all(s)));
+  let all;
+  [state.garages, all, state.outfits, state.wishlist] = await Promise.all(['garages', 'vehicles', 'outfits', 'wishlist'].map(s => db.all(s)));
+  // Sold vehicles are kept as a record but leave the collection, garages and library counts.
+  state.vehicles = all.filter(v => !v.soldAt);
+  state.sold = all.filter(v => v.soldAt).sort((a, b) => b.soldAt - a.soldAt);
   state.garages.sort((a, b) => a.name.localeCompare(b.name));
 }
 const garageById = id => state.garages.find(g => g.id === id);
@@ -266,9 +271,11 @@ const sortSelect = () => `<select data-sort aria-label="Sort">
   <option value="fav" ${state.sort === 'fav' ? 'selected' : ''}>Favourites</option></select>`;
 
 function viewVehicles() {
-  if (!state.vehicles.length) return emptyState('car', 'No vehicles yet', 'Got a new ride? Snap a photo of it on screen and register it here.', { act: 'add-vehicle', label: 'Add vehicle' });
+  if (!state.vehicles.length && !state.sold.length) return emptyState('car', 'No vehicles yet', 'Got a new ride? Snap a photo of it on screen and register it here.', { act: 'add-vehicle', label: 'Add vehicle' });
   const q = norm(state.q.vehicles);
+  if (state.garageFilter === 'sold' && !state.sold.length) state.garageFilter = 'all';
   const f = state.garageFilter;
+  if (f === 'sold') return viewSold(q);
   let list = state.vehicles.filter(v => {
     if (f === 'none' && garageById(v.garageId)) return false;
     if (f !== 'all' && f !== 'none' && v.garageId !== f) return false;
@@ -280,7 +287,8 @@ function viewVehicles() {
   const unassigned = state.vehicles.filter(v => !garageById(v.garageId)).length;
   const chips = [`<button class="chip ${f === 'all' ? 'on' : ''}" data-filter="all">All<b>${state.vehicles.length}</b></button>`]
     .concat(state.garages.map(g => `<button class="chip ${f === g.id ? 'on' : ''}" data-filter="${g.id}">${esc(g.name)}<b>${vehiclesIn(g.id).length}</b></button>`))
-    .concat(unassigned ? [`<button class="chip ${f === 'none' ? 'on' : ''}" data-filter="none">No garage<b>${unassigned}</b></button>`] : []);
+    .concat(unassigned ? [`<button class="chip ${f === 'none' ? 'on' : ''}" data-filter="none">No garage<b>${unassigned}</b></button>`] : [])
+    .concat(state.sold.length ? [soldChip(f)] : []);
   const value = state.vehicles.reduce((n, v) => n + (Number(v.pricePaid) || 0) + (Number(v.modsCost) || 0), 0);
   const stats = `<div class="stats stats-value">
       <div class="stat"><strong>${state.vehicles.length}</strong><span>Vehicles</span></div>
@@ -292,6 +300,23 @@ function viewVehicles() {
     <div class="grid">${list.map(v => vehicleCard(v)).join('')}</div>
     ${list.length ? '' : '<p class="empty">No vehicles match.</p>'}`;
 }
+const soldChip = f => `<button class="chip ${f === 'sold' ? 'on' : ''}" data-filter="sold">Sold<b>${state.sold.length}</b></button>`;
+const costOf = v => (Number(v.pricePaid) || 0) + (Number(v.modsCost) || 0);
+function viewSold(q) {
+  const list = state.sold.filter(v => !q || norm([v.name, v.make, v.model, v.vclass, v.plate, v.notes].join(' ')).includes(q));
+  const takings = state.sold.reduce((n, v) => n + (Number(v.soldPrice) || 0), 0);
+  const priced = state.sold.filter(v => v.soldPrice !== '' && v.soldPrice != null);
+  const profit = priced.reduce((n, v) => n + (Number(v.soldPrice) || 0) - costOf(v), 0);
+  return `<div class="stats stats-value">
+      <div class="stat"><strong>${state.sold.length}</strong><span>Sold</span></div>
+      <div class="stat"><strong>${money(takings)}</strong><span>Sold for</span></div>
+      <div class="stat"><strong class="${profit < 0 ? 'neg' : ''}">${profit < 0 ? '−' : ''}${money(Math.abs(profit))}</strong><span>Profit</span></div>
+    </div>${searchBar('Search sold vehicles')}
+    <div class="chips"><button class="chip" data-filter="all">All<b>${state.vehicles.length}</b></button>${soldChip('sold')}</div>
+    <div class="grid">${list.map(v => vehicleCard(v)).join('')}</div>
+    ${list.length ? '' : '<p class="empty">No sold vehicles match.</p>'}`;
+}
+
 function vehicleCard(v, mini = false) {
   const g = garageById(v.garageId);
   const sub = [v.make, v.model].filter(Boolean).join(' ') || v.vclass || '';
@@ -301,7 +326,8 @@ function vehicleCard(v, mini = false) {
     ${v.favourite ? `<span class="fav-badge">${icon('star')}</span>` : ''}
     ${!mini && photos.length > 1 ? `<span class="count-badge">${icon('photos')}${photos.length}</span>` : ''}
     <div class="card-body"><div class="card-title">${esc(v.name)}</div>
-    ${mini ? '' : `<div class="card-sub">${esc(sub)}${sub && g ? ' · ' : ''}${g ? esc(g.name) : ''}</div>`}</div></button>`;
+    ${v.soldAt ? '<span class="sold-badge">Sold</span>' : ''}
+    ${mini ? '' : `<div class="card-sub">${v.soldAt ? esc(['Sold', v.soldPrice !== '' && v.soldPrice != null ? 'for ' + money(v.soldPrice) : '', new Date(v.soldAt).toLocaleDateString()].filter(Boolean).join(' ')) : `${esc(sub)}${sub && g ? ' · ' : ''}${g ? esc(g.name) : ''}`}</div>`}</div></button>`;
 }
 
 function viewOutfits() {
@@ -761,7 +787,7 @@ async function moveVehicle(v, toId) {
 
 function openVehicle(id) {
   openSheet((body, s) => {
-    const v = state.vehicles.find(x => x.id === id);
+    const v = state.vehicles.find(x => x.id === id) || state.sold.find(x => x.id === id);
     if (!v) { body.innerHTML = sheetHead('Vehicle removed'); wireClose(body); return; }
     const g = garageById(v.garageId);
     const facts = [
@@ -771,6 +797,13 @@ function openVehicle(id) {
       ['Mods cost', v.modsCost !== '' && v.modsCost != null ? money(v.modsCost) : ''],
       ['Added', new Date(v.createdAt).toLocaleDateString()],
     ].filter(f => f[1]);
+    if (v.soldAt) {
+      facts.splice(facts.findIndex(f => f[0] === 'Garage'), 1);
+      const hasPrice = v.soldPrice !== '' && v.soldPrice != null;
+      facts.push(['Sold', new Date(v.soldAt).toLocaleDateString()]);
+      if (hasPrice) facts.push(['Sold for', money(v.soldPrice)]);
+      if (hasPrice && costOf(v)) { const p = Number(v.soldPrice) - costOf(v); facts.push([p < 0 ? 'Loss' : 'Profit', money(Math.abs(p))]); }
+    }
     body.innerHTML = `${sheetHead('Vehicle')}
       ${carousel(v.photos)}
       <div class="detail-title"><div><h2>${esc(v.name)}</h2><p>${esc([v.make, v.model].filter(Boolean).join(' '))}</p></div>
@@ -778,17 +811,29 @@ function openVehicle(id) {
       <dl class="facts">${facts.map(([k, val, raw]) => `<dt>${k}</dt><dd>${raw ? val : esc(val)}</dd>`).join('')}</dl>
       ${v.notes ? `<div class="section-label">Mods & notes</div><div class="notes">${esc(v.notes)}</div>` : ''}
       ${v.make || v.model ? vehicleLinks(v.make, v.model, catalogVehicleFor(v)?.[3]) : ''}
-      ${state.garages.length ? `<div class="section-label">Move to garage</div>
+      ${v.soldAt ? '<p class="sold-note">Sold. Kept here as a record; it no longer counts towards your collection or garages.</p>' : ''}
+      ${state.garages.length && !v.soldAt ? `<div class="section-label">Move to garage</div>
       <div class="chips wrap" data-move>
         <button class="chip ${v.garageId && g ? '' : 'on'}" data-move-to="">No garage</button>
         ${state.garages.map(x => { const occ = vehiclesIn(x.id).filter(o => o.id !== v.id); const full = isFull(x, v.id); return `<button class="chip ${x.id === v.garageId ? 'on' : ''}" data-move-to="${x.id}">${esc(x.name)}${full ? ` <b>${esc(occ.map(o => o.name).join(', '))}</b>` : ''}</button>`; }).join('')}
       </div>` : ''}
-      <div class="btn-row"><button class="btn" data-edit>${icon('edit')} Edit</button><button class="btn danger" data-del>${icon('trash')} Delete</button></div>`;
+      ${v.soldAt
+        ? `<div class="btn-row"><button class="btn" data-unsell>Undo sale</button><button class="btn danger" data-del>${icon('trash')} Delete</button></div>`
+        : `<button class="btn block sell-btn" data-sell>${icon('money')} Sold it</button>
+      <div class="btn-row"><button class="btn" data-edit>${icon('edit')} Edit</button><button class="btn danger" data-del>${icon('trash')} Delete</button></div>`}`;
     wireClose(body);
     wireCarousel(body, v.photos);
+    $('[data-sell]', body)?.addEventListener('click', () => sellVehicle(v));
+    $('[data-unsell]', body)?.addEventListener('click', async () => {
+      const { soldAt, soldPrice, ...rest } = v;
+      await db.put('vehicles', { ...rest, garageId: '', updatedAt: Date.now() });
+      await closeSheet();
+      await refreshAll();
+      toast('Back in your collection. Pick a garage for it.');
+    });
     $$('[data-move-to]', body).forEach(b => b.addEventListener('click', () => moveVehicle(v, b.dataset.moveTo)));
     $('[data-fav]', body).onclick = async () => { await db.put('vehicles', { ...v, favourite: !v.favourite }); refreshAll(); };
-    $('[data-edit]', body).onclick = () => vehicleForm(v);
+    $('[data-edit]', body)?.addEventListener('click', () => vehicleForm(v));
     $('[data-goto-garage]', body)?.addEventListener('click', e => openGarage(e.currentTarget.dataset.gotoGarage));
     $('[data-del]', body).onclick = async () => {
       if (!confirm(`Delete "${v.name}" and its photos?`)) return;
@@ -799,6 +844,28 @@ function openVehicle(id) {
       toast('Vehicle deleted');
     };
   });
+}
+
+function sellVehicle(v) {
+  openSheet(body => {
+    const g = garageById(v.garageId);
+    body.innerHTML = `${sheetHead('Sold it')}
+      <p class="hint" style="margin:-4px 0 14px">${esc(v.name)} moves to your Sold list${g ? ` and frees its space in ${esc(g.name)}` : ''}. Photos and notes are kept.</p>
+      <form>
+        <label class="field"><span>Sold for (optional)</span><input name="soldPrice" inputmode="numeric" placeholder="e.g. 45,000" autocomplete="off"></label>
+        ${costOf(v) ? `<p class="hint" style="margin:-4px 0 14px">You paid ${money(costOf(v))} including mods.</p>` : ''}
+        <button class="btn primary block" type="submit">Mark as sold</button>
+      </form>`;
+    wireClose(body);
+    $('form', body).addEventListener('submit', async e => {
+      e.preventDefault();
+      const soldPrice = parseMoney(e.target.soldPrice.value);
+      await db.put('vehicles', { ...v, soldAt: Date.now(), soldPrice, garageId: '', favourite: false, updatedAt: Date.now() });
+      await closeSheet(); await closeSheet();
+      await refreshAll();
+      toast(`${v.name} marked as sold`);
+    });
+  }, { rebuild: false });
 }
 
 function openGarage(id) {
@@ -1128,6 +1195,7 @@ function vehicleForm(v = null, presetGarage = '', preset = null, opts = {}) {
         garageId: fd.get('garageId'), notes: fd.get('notes').trim(), favourite: fd.get('favourite') === 'on',
         updatedAt: Date.now(),
       };
+      if (rec.soldAt) rec.garageId = '';
       const tg = rec.garageId && garageById(rec.garageId);
       if (tg && isFull(tg, rec.id) && !confirm(`${tg.name} is full. Save anyway?`)) {
         const sb = $('button[type=submit]', form); sb.disabled = false; sb.textContent = v ? 'Save changes' : 'Save';
