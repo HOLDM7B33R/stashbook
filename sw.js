@@ -1,5 +1,5 @@
 // Offline support: the app shell is cached so it opens with no signal.
-const CACHE = 'stashbook-v5';
+const CACHE = 'stashbook-v6';
 const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'db.js', 'manifest.webmanifest', 'catalog.json', 'icons/icon.svg', 'icons/icon-maskable.svg'];
 
 self.addEventListener('install', e => {
@@ -13,7 +13,8 @@ self.addEventListener('fetch', e => {
   const req = e.request;
   if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return;
   e.respondWith(
-    fetch(req).then(res => {
+    // no-cache: always check the server for a newer file, so updates show the next time the app opens.
+    fetch(req.url, { cache: 'no-cache' }).then(res => {
       const copy = res.clone();
       caches.open(CACHE).then(c => c.put(req, copy));
       return res;
