@@ -18,7 +18,7 @@ Personal companion log for your game save: garages, registered vehicles and save
 - **Share in**: once installed, share a screenshot from your gallery to Stashbook to add it as a vehicle, outfit or garage.
 - **Backup reminder**: a banner if you haven't exported in two weeks.
 - **Offline, private**: everything is stored on the device (IndexedDB). Nothing is uploaded.
-- **Backup**: Settings → Export gives one `.json` file (with photos) to keep in Drive or send to a new phone; Import merges it back.
+- **Backup**: Settings → Export gives one `.json` file (with photos) to keep in Drive or send to a new phone; Import merges it back. Export can add a password: the file is then encrypted (AES-256-GCM, key from PBKDF2-SHA256 with 600,000 rounds) and Import asks for the password. A forgotten password can't be recovered.
 - Android back button closes the open panel.
 
 No build step, no dependencies: plain HTML, CSS and JavaScript.

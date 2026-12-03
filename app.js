@@ -1300,21 +1300,72 @@ function outfitForm(o = null, opts = {}) {
 /* ================= settings & backup ================= */
 const blobToDataURL = b => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(b); });
 
-async function exportBackup() {
-  const ok = await doExport();
-  if (ok) { localStorage.setItem('lastBackupAt', String(Date.now())); localStorage.removeItem('backupSnoozeUntil'); renderView(); }
-  return ok;
+/* Password-protected backups: AES-256-GCM with a key from PBKDF2-SHA256. Nothing is stored;
+   without the password the file can't be opened by anyone, including us. */
+const PBKDF2_ITER = 600000;
+const b64 = async buf => (await blobToDataURL(new Blob([buf]))).split(',')[1];
+const unb64 = async str => (await fetch('data:application/octet-stream;base64,' + str)).arrayBuffer();
+async function backupKey(password, salt, iter) {
+  const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: iter }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
 }
-async function doExport() {
-  toast('Building backup…');
+async function encryptBackup(json, password) {
+  const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
+  const key = await backupKey(password, salt, PBKDF2_ITER);
+  const data = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(json));
+  return JSON.stringify({ app: 'stashbook', encrypted: true, version: 1, cipher: 'AES-256-GCM', kdf: 'PBKDF2-SHA256', iterations: PBKDF2_ITER,
+    exportedAt: new Date().toISOString(), salt: await b64(salt), iv: await b64(iv), data: await b64(data) });
+}
+async function decryptBackup(wrap, password) {
+  const key = await backupKey(password, new Uint8Array(await unb64(wrap.salt)), wrap.iterations);
+  const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: new Uint8Array(await unb64(wrap.iv)) }, key, await unb64(wrap.data));
+  return JSON.parse(new TextDecoder().decode(plain));
+}
+
+// Ask whether to lock the backup with a password, then export. Resolves true once the file is shared or saved.
+function exportBackup() {
+  return new Promise(resolve => {
+    let started = false;
+    const s = openSheet(body => {
+      body.innerHTML = `${sheetHead('Export backup')}
+        <p class="hint" style="margin:-4px 0 12px">One file with everything, photos included. Add a password if you'll keep it somewhere others could see, like a shared Drive. Leave it blank for no password.</p>
+        <form autocomplete="off">
+          <label class="field"><span>Password (optional)</span><input name="pw" type="password" autocomplete="new-password" maxlength="128"></label>
+          <label class="field pw2" hidden><span>Type it again</span><input name="pw2" type="password" autocomplete="new-password" maxlength="128"></label>
+          <p class="hint pw-warn" hidden>Write it down. If the password is forgotten, the backup can't be opened by anyone.</p>
+          <p class="pin-err" role="alert"></p>
+          <button class="btn primary block" type="submit">${icon('download')} Export</button>
+        </form>`;
+      wireClose(body);
+      const f = $('form', body);
+      f.pw.addEventListener('input', () => { const on = !!f.pw.value; $('.pw2', body).hidden = !on; $('.pw-warn', body).hidden = !on; });
+      f.onsubmit = async e => {
+        e.preventDefault();
+        const pw = f.pw.value;
+        if (pw && pw.length < 6) { $('.pin-err', body).textContent = 'Use at least 6 characters.'; return; }
+        if (pw && pw !== f.pw2.value) { $('.pin-err', body).textContent = "The passwords don't match."; return; }
+        started = true;
+        const btn = $('button[type=submit]', body); btn.disabled = true; btn.textContent = pw ? 'Locking backup…' : 'Building backup…';
+        let ok = false;
+        try { ok = await doExport(pw); } catch (err) { console.error(err); toast('Export failed'); }
+        if (ok) { localStorage.setItem('lastBackupAt', String(Date.now())); localStorage.removeItem('backupSnoozeUntil'); renderView(); }
+        await closeSheet();
+        resolve(ok);
+      };
+    }, { rebuild: false });
+    s.onClose = () => { if (!started) resolve(false); };
+  });
+}
+async function doExport(password = '') {
   const photos = await db.all('photos');
   const data = {
     app: 'stashbook', version: 1, exportedAt: new Date().toISOString(),
     garages: state.garages, vehicles: [...state.vehicles, ...state.sold], outfits: state.outfits, wishlist: state.wishlist,
     photos: await Promise.all(photos.map(async p => ({ id: p.id, createdAt: p.createdAt, full: await blobToDataURL(p.full), thumb: await blobToDataURL(p.thumb) }))),
   };
-  const name = `stashbook-backup-${new Date().toISOString().slice(0, 10)}.json`;
-  const file = new File([JSON.stringify(data)], name, { type: 'application/json' });
+  const name = `stashbook-backup-${new Date().toISOString().slice(0, 10)}${password ? '-locked' : ''}.json`;
+  const body = password ? await encryptBackup(JSON.stringify(data), password) : JSON.stringify(data);
+  const file = new File([body], name, { type: 'application/json' });
   if (navigator.canShare?.({ files: [file] })) {
     try { await navigator.share({ files: [file], title: 'Stashbook backup' }); return true; }
     catch (e) { if (e.name === 'AbortError') return false; }
@@ -1331,6 +1382,10 @@ async function importBackup(file) {
   let data;
   try { data = JSON.parse(await file.text()); } catch { toast('That is not a Stashbook backup'); return; }
   if (data?.app !== 'stashbook') { toast('That is not a Stashbook backup'); return; }
+  if (data.encrypted) {
+    data = await unlockBackup(data);
+    if (!data) return;
+  }
   const n = (data.vehicles?.length || 0) + (data.outfits?.length || 0) + (data.garages?.length || 0);
   if (!confirm(`Import ${n} items from this backup?\n\nItems already here with the same ID will be replaced; everything else is kept.`)) return;
   toast('Importing…');
@@ -1346,6 +1401,35 @@ async function importBackup(file) {
   await db.putMany('wishlist', data.wishlist || []);
   await refreshAll();
   toast(`Imported ${n} items`);
+}
+
+// Ask for a locked backup's password until it opens or the user gives up.
+function unlockBackup(wrap) {
+  return new Promise(resolve => {
+    let done = false;
+    const s = openSheet(body => {
+      body.innerHTML = `${sheetHead('Locked backup')}
+        <p class="hint" style="margin:-4px 0 12px">This backup has a password. Type it to import.</p>
+        <form autocomplete="off"><label class="field"><span>Password</span><input name="pw" type="password" autocomplete="current-password" maxlength="128" required></label>
+          <p class="pin-err" role="alert"></p>
+          <button class="btn primary block" type="submit">Unlock</button></form>`;
+      wireClose(body);
+      const f = $('form', body);
+      setTimeout(() => f.pw.focus(), 300);
+      f.onsubmit = async e => {
+        e.preventDefault();
+        const btn = $('button[type=submit]', body); btn.disabled = true; btn.textContent = 'Unlocking…';
+        try {
+          const data = await decryptBackup(wrap, f.pw.value);
+          done = true; await closeSheet(); resolve(data);
+        } catch {
+          $('.pin-err', body).textContent = 'Wrong password, or the file is damaged.';
+          btn.disabled = false; btn.textContent = 'Unlock'; f.pw.value = ''; f.pw.focus();
+        }
+      };
+    }, { rebuild: false });
+    s.onClose = () => { if (!done) resolve(null); };
+  });
 }
 
 // The Android app opens this site with an android-app:// referrer; remember it for the session.
