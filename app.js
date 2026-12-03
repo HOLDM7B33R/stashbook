@@ -436,15 +436,17 @@ function viewLibrary() {
   const L = state.lib, kind = L.kind, cat = state.catalog[kind];
   const seg = `<div class="seg"><button data-lib-kind="vehicles" class="${kind === 'vehicles' ? 'on' : ''}">Vehicles</button><button data-lib-kind="garages" class="${kind === 'garages' ? 'on' : ''}">Garages</button></div>`;
   if (!cat.length) return seg + emptyState('book', 'Library not loaded', 'Open the app once while online so the library can download.');
-  const owned = cat.filter(it => isOwned(kind, it)).length;
+  // Garages hidden by the chapter filter don't count towards the totals.
+  const pool = kind === 'garages' ? cat.filter(it => !lockedFor(it) || state.showLocked) : cat;
+  const owned = pool.filter(it => isOwned(kind, it)).length;
   const list = filterCatalog(kind, state.q.library, kind === 'vehicles' ? L.cls : 'all', L.show);
   const wishN = kind === 'vehicles' ? cat.filter(it => wishFor(it)).length : 0;
-  const shows = [['all', 'All', cat.length], ['owned', 'Owned', owned], ['missing', 'Missing', cat.length - owned], ...(kind === 'vehicles' ? [['wishlist', 'Wishlist', wishN]] : [])];
+  const shows = [['all', 'All', pool.length], ['owned', 'Owned', owned], ['missing', 'Missing', pool.length - owned], ...(kind === 'vehicles' ? [['wishlist', 'Wishlist', wishN]] : [])];
   const show = `<div class="show-seg" role="tablist" style="grid-template-columns:repeat(${shows.length},1fr)">${shows.map(([v, t, c]) => `<button role="tab" aria-selected="${L.show === v}" class="${L.show === v ? 'on' : ''}" data-lib-show="${v}">${t}<small>${c}</small></button>`).join('')}</div>`;
   const emptyMsg = L.show === 'owned' ? 'Nothing owned here yet. Tap a model under All to add it.' : L.show === 'wishlist' ? 'No wishlist yet. Open a model and tap "Want it".' : 'No matches.';
   return `${seg}
-    <div class="lib-progress"><div><strong>${owned}</strong> of ${cat.length} ${kind === 'vehicles' ? 'models' : 'garages & safehouses'} owned</div>
-      <div class="cap"><i style="width:${cat.length ? owned / cat.length * 100 : 0}%"></i></div></div>
+    <div class="lib-progress"><div><strong>${owned}</strong> of ${pool.length} ${kind === 'vehicles' ? 'models' : 'garages & safehouses'} owned${pool.length < cat.length ? ` <span class="lib-sub">(${cat.length - pool.length} more in later chapters)</span>` : ''}</div>
+      <div class="cap"><i style="width:${pool.length ? owned / pool.length * 100 : 0}%"></i></div></div>
     ${kind === 'garages' ? `<div class="btn-row" style="margin-bottom:12px"><button class="btn primary" data-act="quick-garages">${icon('plus')} Quick add</button><button class="btn" data-act="garage-map">${icon('pin')} Map</button></div>` : ''}
     ${searchBar(kind === 'vehicles' ? 'Search model or make' : 'Search garages or areas')}
     ${show}

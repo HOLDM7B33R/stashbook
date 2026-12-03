@@ -387,3 +387,4 @@ ul.details li::marker { color: var(--pink); }
 .ch-head { display: flex; justify-content: space-between; gap: 8px; position: sticky; top: var(--top-h, 0px); z-index: 1; }
 .ch-count { color: var(--muted); font-weight: 700; letter-spacing: .04em; }
 .sheet-wrap .ch-head { top: -1px; }
+.lib-sub { font-size: 12.5px; }
