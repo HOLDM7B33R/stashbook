@@ -1,0 +1,16 @@
+{
+  "name": "Stashbook: Garage & Outfit Log",
+  "short_name": "Stashbook",
+  "description": "Log your garages, vehicles and saved outfits with photos.",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0c0a12",
+  "theme_color": "#0c0a12",
+  "icons": [
+    { "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "icons/icon-maskable.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "maskable" }
+  ]
+}

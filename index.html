@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0c0a12">
+  <meta name="description" content="Personal garage, vehicle and outfit log for your game save.">
+  <title>Stashbook</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon.svg">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <img class="brand-mark" src="icons/icon.svg" alt="" width="38" height="38">
+      <div>
+        <h1>Stashbook</h1>
+        <p id="subtitle">Your rides &amp; fits</p>
+      </div>
+    </div>
+    <button class="icon-btn" id="settingsBtn" aria-label="Settings and backup"></button>
+  </header>
+
+  <main id="view" aria-live="polite"></main>
+
+  <button class="fab" id="fab" aria-label="Add"></button>
+
+  <nav class="tabs" aria-label="Sections">
+    <button data-tab="garages"><span class="ti" data-icon="garage"></span><span>Garages</span></button>
+    <button data-tab="vehicles"><span class="ti" data-icon="car"></span><span>Vehicles</span></button>
+    <button data-tab="outfits"><span class="ti" data-icon="shirt"></span><span>Outfits</span></button>
+    <button data-tab="library"><span class="ti" data-icon="book"></span><span>Library</span></button>
+  </nav>
+
+  <div id="sheet-root"></div>
+  <div id="toast" role="status"></div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
