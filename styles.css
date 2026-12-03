@@ -296,3 +296,9 @@ a.btn { text-decoration: none; color: var(--teal); }
 .crop-zoom input { flex: 1; accent-color: var(--pink); }
 .ph img[data-crop] { cursor: pointer; }
 .photo-hint { margin: -2px 0 8px; }
+
+/* Phones zoom in when a text box or dropdown under 16px gets focus, then stay zoomed. Keep every one at 16px. */
+input, select, textarea { font-size: 16px !important; }
+/* No double-tap zoom on buttons and lists (pinch zoom still works). */
+html { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+html, body { overflow-x: hidden; }
