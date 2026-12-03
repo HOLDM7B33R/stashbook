@@ -6,7 +6,7 @@ Personal companion log for your game save: garages, registered vehicles and save
 - **Vehicles**: nickname, make, model, class, colour, plate, garage, mods/notes, favourite, several photos (first is the cover). Filter by garage, search, sort.
 - **Outfits**: the name you saved it as, character, tags, pieces/notes, photos.
 - **Camera**: "Take photo" opens the phone's rear camera; "From gallery" picks existing screenshots. Photos are shrunk to about 1800px so hundreds fit.
-- **Library**: every known GTA VI vehicle (231 models) and garage/safehouse (26), from `catalog.json`. Browse by class, see what you own vs. what's missing, tap to add. The forms also have a "Pick from library" button that fills in make, model and class (or location, spaces and price for garages). To update the list, edit `catalog.json`; installed copies pick up the new file next time they open online.
+- **Library**: every known GTA VI vehicle (231 models) and garage/safehouse (26), from `catalog.json`. Browse by class, see what you own vs. what's missing, tap to add. Garages has **Quick add**: tick every garage you own and add them in one go. Each garage links to its GTABase page (photos, info) and the GTABase map. The forms also have a "Pick from library" button that fills in make, model and class (or location, spaces and price for garages). To update the list, edit `catalog.json`; installed copies pick up the new file next time they open online.
 - **Offline, private**: everything is stored on the device (IndexedDB). Nothing is uploaded.
 - **Backup**: Settings → Export gives one `.json` file (with photos) to keep in Drive or send to a new phone; Import merges it back.
 - Android back button closes the open panel.

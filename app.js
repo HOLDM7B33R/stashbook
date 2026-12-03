@@ -26,6 +26,7 @@ const ICONS = {
 };
 ICONS.book = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5"/><path d="M8 7.5h8M8 11h5"/></svg>';
 ICONS.check = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>';
+ICONS.pin = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>';
 const icon = n => ICONS[n] || '';
 
 const VEHICLE_CLASSES = ['Super', 'Sports', 'Muscle', 'Coupe', 'Sedan', 'SUV', 'Pickup', 'Off-Road', 'Van', 'Truck', 'Motorcycle', 'Boat', 'Aircraft', 'Emergency', 'Military', 'Utility', 'Industrial', 'Transport', 'Standout', 'Other'];
@@ -195,7 +196,7 @@ function emptyState(ic, title, text, action) {
 }
 
 function viewGarages() {
-  if (!state.garages.length) return emptyState('garage', 'No garages yet', 'Add each property you own, how many spaces it has, and where it is.', { act: 'add-garage', label: 'Add garage' });
+  if (!state.garages.length) return emptyState('garage', 'No garages yet', 'Tick the garages you own from the full list and add them in one go.', { act: 'quick-garages', label: 'Quick add garages' });
   const q = norm(state.q.garages);
   const list = state.garages.filter(g => !q || norm(g.name + ' ' + g.location).includes(q));
   const total = state.garages.reduce((n, g) => n + (Number(g.capacity) || 0), 0);
@@ -346,6 +347,7 @@ function viewLibrary() {
   return `${seg}
     <div class="lib-progress"><div><strong>${owned}</strong> of ${cat.length} ${kind === 'vehicles' ? 'models' : 'garages & safehouses'} owned</div>
       <div class="cap"><i style="width:${cat.length ? owned / cat.length * 100 : 0}%"></i></div></div>
+    ${kind === 'garages' ? `<button class="btn primary block" data-act="quick-garages" style="margin-bottom:12px">${icon('plus')} Quick add garages</button>` : ''}
     ${searchBar(kind === 'vehicles' ? 'Search model or make' : 'Search garages or areas', show)}
     ${kind === 'vehicles' ? classChips(L.cls) : ''}
     <div class="lib-list">${libRows(kind, list) || '<p class="empty">No matches.</p>'}</div>
@@ -376,11 +378,78 @@ function openLibraryGarage(i) {
     body.innerHTML = `${sheetHead('Library')}
       <div class="detail-title"><div><h2>${esc(it.name)}</h2><p>${esc([it.area, it.region].filter(Boolean).join(', '))}</p></div></div>
       <dl class="facts">${facts.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
+      ${garageLinks(it)}
       ${mine.length ? `<button class="btn block" data-open-mine style="margin-bottom:8px">${icon('check')} In your garages: open it</button>` : `<button class="btn primary block" data-add>${icon('plus')} Add to my garages</button>`}`;
     wireClose(body);
     $('[data-open-mine]', body)?.addEventListener('click', () => openGarage(mine[0].id));
     $('[data-add]', body)?.addEventListener('click', () => garageForm(null, it));
   });
+}
+
+// Links out to the fan wiki page (photos, info) and the online map. Images stay on that site; nothing is copied.
+const catalogGarageFor = g => state.catalog.garages.find(it => norm(it.name).trim() === norm(g.name).trim());
+function garageLinks(it) {
+  const map = it?.map || state.catalog.mapUrl;
+  if (!it?.page && !map) return '';
+  const a = (href, ic, label) => `<a class="btn" href="${esc(href)}" target="_blank" rel="noopener">${icon(ic)} ${label}</a>`;
+  return `<div class="btn-row link-row">${it?.page ? a(it.page, 'image', 'Photos & info') : ''}${map ? a(map, 'pin', 'Map') : ''}</div>
+    <p class="hint">Opens a fan site in your browser.${map ? ` The map shows every ${it?.type === 'Safehouse' ? 'safehouse' : 'garage'}: tap the pin${it ? ` for ${esc(it.name)}` : ''}.` : ''}</p>`;
+}
+
+// Quick add: tick any number of known garages and add them all in one go.
+function openQuickAddGarages() {
+  let q = '';
+  const picked = new Set();
+  openSheet(body => {
+    const cat = state.catalog.garages;
+    body.innerHTML = `${sheetHead('Quick add garages')}
+      <p class="hint" style="margin:-6px 0 12px">Tick the garages you own, then add them all at once. You can add photos later.</p>
+      <div class="toolbar"><label class="search">${icon('search')}<input type="search" placeholder="Search garages or areas" enterkeyhint="search"></label></div>
+      <div class="lib-list" data-results></div>
+      <div class="qa-bar">
+        <button class="btn primary block" data-add disabled>Tick garages to add</button>
+        <button class="btn block qa-custom" data-custom>${icon('edit')} Add a garage that isn't listed</button>
+      </div>`;
+    wireClose(body);
+    const results = $('[data-results]', body);
+    const addBtn = $('[data-add]', body);
+    const draw = () => {
+      const list = filterCatalog('garages', q);
+      results.innerHTML = !cat.length
+        ? '<p class="empty">Library not loaded. Open the app once while online.</p>'
+        : list.map(([it, i]) => {
+          const owned = ownedGarages(it).length > 0;
+          const on = picked.has(i);
+          const meta = [it.area || it.region, it.price ? money(it.price) : it.how && it.how !== 'Purchase' ? 'Free' : ''].filter(Boolean).join(' · ');
+          return `<button class="lib-row qa-row ${on ? 'on' : ''}" data-i="${i}" ${owned ? 'disabled' : ''} aria-pressed="${on}">
+            <span class="qa-check">${owned || on ? icon('check') : ''}</span>
+            <div class="lib-main"><b>${esc(it.name)}</b><small>${esc(meta)}</small></div>
+            ${owned ? '<span class="owned">Owned</span>' : `<span class="tag">${esc(it.type)}</span>`}</button>`;
+        }).join('') || '<p class="empty">No matches.</p>';
+      addBtn.disabled = !picked.size;
+      addBtn.innerHTML = picked.size ? `${icon('plus')} Add ${picked.size} garage${picked.size > 1 ? 's' : ''}` : 'Tick garages to add';
+    };
+    $('input', body).addEventListener('input', e => { q = e.target.value; draw(); });
+    results.addEventListener('click', e => {
+      const row = e.target.closest('.qa-row');
+      if (!row || row.disabled) return;
+      const i = Number(row.dataset.i);
+      picked.has(i) ? picked.delete(i) : picked.add(i);
+      draw();
+    });
+    addBtn.addEventListener('click', async () => {
+      if (!picked.size) return;
+      addBtn.disabled = true;
+      const now = Date.now();
+      const recs = [...picked].map((i, n) => ({ id: uid(), createdAt: now + n, updatedAt: now, photoId: '', ...catalogGarageFields(cat[i]) }));
+      await db.putMany('garages', recs);
+      await closeSheet();
+      await refreshAll();
+      toast(`Added ${recs.length} garage${recs.length > 1 ? 's' : ''}`);
+    });
+    $('[data-custom]', body).addEventListener('click', async () => { await closeSheet(); garageForm(); });
+    draw();
+  }, { rebuild: false });
 }
 
 // Search sheet used by the "Pick from library" button in the forms.
@@ -485,6 +554,7 @@ function openGarage(id) {
       <div class="detail-title"><div><h2>${esc(g.name)}</h2><p>${esc(g.location || '')}</p></div></div>
       ${cap ? `<div style="margin:14px 0"><div class="cap ${vs.length >= cap ? 'full' : ''}"><i style="width:${Math.min(100, vs.length / cap * 100)}%"></i></div><div class="cap-label">${vs.length} of ${cap} spaces used${vs.length > cap ? ' · over capacity' : ''}</div></div>` : ''}
       ${g.notes ? `<div class="notes">${esc(g.notes)}</div>` : ''}
+      ${garageLinks(catalogGarageFor(g))}
       <div class="section-label">Vehicles stored here (${vs.length})</div>
       ${vs.length ? `<div class="mini-grid">${vs.map(v => vehicleCard(v, true)).join('')}</div>` : '<p class="hint" style="margin:0 0 14px">Nothing parked here yet.</p>'}
       <button class="btn primary block" data-add-here style="margin-bottom:8px">${icon('plus')} Add vehicle here</button>
@@ -840,6 +910,7 @@ document.addEventListener('click', e => {
   else if (t.dataset.filter) { state.garageFilter = t.dataset.filter; renderView(); }
   else if (t.dataset.act === 'add-vehicle') vehicleForm();
   else if (t.dataset.act === 'add-garage') garageForm();
+  else if (t.dataset.act === 'quick-garages') openQuickAddGarages();
   else if (t.dataset.act === 'add-outfit') outfitForm();
   else if (t.dataset.libV) openLibraryVehicle(Number(t.dataset.libV));
   else if (t.dataset.libG) openLibraryGarage(Number(t.dataset.libG));
@@ -860,7 +931,7 @@ $$('.tabs button').forEach(b => b.addEventListener('click', () => {
 $$('[data-icon]').forEach(el => { el.innerHTML = icon(el.dataset.icon); });
 $('#fab').innerHTML = icon('plus');
 $('#settingsBtn').innerHTML = icon('gear');
-$('#fab').addEventListener('click', () => ({ garages: garageForm, vehicles: vehicleForm, outfits: outfitForm })[state.tab]());
+$('#fab').addEventListener('click', () => ({ garages: openQuickAddGarages, vehicles: () => vehicleForm(), outfits: () => outfitForm() })[state.tab]());
 $('#settingsBtn').addEventListener('click', openSettings);
 
 (async () => {

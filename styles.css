@@ -272,3 +272,16 @@ dl.facts dd button { color: var(--teal); font-weight: 600; text-decoration: unde
 .lib-src { margin-top: 12px; }
 .lib-pick { margin-bottom: 14px; border-style: dashed; color: var(--teal); }
 .sheet .lib-list { margin-bottom: 8px; }
+
+/* quick add */
+.qa-row { gap: 12px; }
+.qa-row:disabled { opacity: .55; cursor: default; }
+.qa-check { flex: none; width: 24px; height: 24px; border-radius: 8px; border: 2px solid var(--line); display: grid; place-items: center; font-size: 15px; color: var(--bg); }
+.qa-row.on .qa-check { background: var(--sunset); border-color: transparent; }
+.qa-row:disabled .qa-check { border-color: transparent; color: var(--teal); }
+.qa-row.on { background: color-mix(in srgb, var(--pink) 8%, transparent); }
+.qa-bar { position: sticky; bottom: calc(-20px - var(--safe-b)); margin: 12px -18px 0; padding: 12px 18px calc(12px + var(--safe-b)); background: var(--surface); border-top: 1px solid var(--line); display: grid; gap: 8px; }
+.qa-bar .btn:disabled { opacity: .5; }
+.qa-custom { color: var(--muted); background: none; border: 0; padding: 6px; }
+.link-row { margin: 0 0 6px; }
+a.btn { text-decoration: none; color: var(--teal); }
