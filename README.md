@@ -17,7 +17,6 @@ Personal companion log for your game save: garages, registered vehicles and save
 - **Outfit pieces**: hat, glasses, top, legs, shoes, accessories, each with a shop; filter outfits by character.
 - **Share in**: once installed, share a screenshot from your gallery to Stashbook to add it as a vehicle, outfit or garage.
 - **Backup reminder**: a banner if you haven't exported in two weeks.
-- **Profiles**: Settings → Profile → Add profile gives another player on the same phone their own garages, vehicles, outfits, chapter and backups. With more than one profile (or a PIN) the app opens on "Who's playing?"; the round button at the top switches. An optional 4 to 8 digit PIN locks a profile, and it locks again after 5 minutes in the background. The PIN keeps people out of each other's lists; it isn't encryption.
 - **Offline, private**: everything is stored on the device (IndexedDB). Nothing is uploaded.
 - **Backup**: Settings → Export gives one `.json` file (with photos) to keep in Drive or send to a new phone; Import merges it back.
 - Android back button closes the open panel.

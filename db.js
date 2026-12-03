@@ -1,7 +1,5 @@
 // Tiny IndexedDB wrapper. Everything lives on the device; nothing is uploaded.
-import { currentProfile, dbNameFor } from './profiles.js';
-// Each device profile has its own database.
-const DB_NAME = dbNameFor(currentProfile().id);
+const DB_NAME = 'stashbook';
 const DB_VERSION = 2;
 export const STORES = ['garages', 'vehicles', 'outfits', 'photos', 'wishlist'];
 
