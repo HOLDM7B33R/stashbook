@@ -1,0 +1,62 @@
+{
+  "packageId": "io.github.holdm7b33r.stashbook",
+  "host": "holdm7b33r.github.io",
+  "name": "Stashbook: Garage & Outfit Log",
+  "launcherName": "Stashbook",
+  "display": "standalone",
+  "orientation": "portrait",
+  "themeColor": "#0C0A12",
+  "themeColorDark": "#0C0A12",
+  "navigationColor": "#0C0A12",
+  "navigationColorDark": "#0C0A12",
+  "navigationDividerColor": "#0C0A12",
+  "navigationDividerColorDark": "#0C0A12",
+  "backgroundColor": "#0C0A12",
+  "enableNotifications": false,
+  "startUrl": "/stashbook/",
+  "iconUrl": "https://holdm7b33r.github.io/stashbook/icons/icon-512.png",
+  "maskableIconUrl": "https://holdm7b33r.github.io/stashbook/icons/icon-maskable-512.png",
+  "splashScreenFadeOutDuration": 300,
+  "signingKey": {
+    "path": "./stashbook.keystore",
+    "alias": "stashbook"
+  },
+  "appVersionName": "1.0.0",
+  "appVersionCode": 1,
+  "shortcuts": [],
+  "generatorApp": "bubblewrap-cli",
+  "webManifestUrl": "https://holdm7b33r.github.io/stashbook/manifest.webmanifest",
+  "fallbackType": "customtabs",
+  "features": {},
+  "alphaDependencies": {
+    "enabled": false
+  },
+  "enableSiteSettingsShortcut": true,
+  "isChromeOSOnly": false,
+  "isMetaQuest": false,
+  "fullScopeUrl": "https://holdm7b33r.github.io/stashbook/",
+  "minSdkVersion": 21,
+  "fingerprints": [
+    {
+      "name": "release",
+      "value": "B2:10:93:53:D6:66:79:4D:53:3A:6C:89:E7:D2:F2:78:07:A2:B1:B2:36:84:26:F6:68:38:FA:5C:0E:5B:E6:6C"
+    }
+  ],
+  "additionalTrustedOrigins": [],
+  "retainedBundles": [],
+  "shareTarget": {
+    "action": "/stashbook/share-target",
+    "method": "POST",
+    "enctype": "multipart/form-data",
+    "params": {
+      "files": [
+        {
+          "name": "photos",
+          "accept": [
+            "image/*"
+          ]
+        }
+      ]
+    }
+  }
+}

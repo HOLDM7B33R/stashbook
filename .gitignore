@@ -3,3 +3,5 @@ node_modules/
 www/
 android/
 map/preview.jpg
+signing/
+*.keystore

@@ -1,0 +1,79 @@
+name: Android APK
+
+# Builds the Android app (a Trusted Web Activity that opens the GitHub Pages site)
+# and attaches the signed APK to a GitHub Release.
+# Release: push a tag like v1.0.0. Test build: run it by hand from the Actions tab.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install Bubblewrap
+        run: npm install -g @bubblewrap/cli
+
+      - name: Point Bubblewrap at the runner's JDK and Android SDK
+        run: |
+          mkdir -p ~/.bubblewrap
+          echo "{\"jdkPath\":\"$JAVA_HOME\",\"androidSdkPath\":\"$ANDROID_HOME\"}" > ~/.bubblewrap/config.json
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+
+      - name: Set version from tag
+        working-directory: twa
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then NAME="${GITHUB_REF_NAME#v}"; else NAME="0.0.${GITHUB_RUN_NUMBER}-test"; fi
+          CODE=$((GITHUB_RUN_NUMBER + 1))
+          jq --arg n "$NAME" --argjson c "$CODE" '.appVersionName=$n | .appVersionCode=$c' twa-manifest.json > t.json && mv t.json twa-manifest.json
+          echo "VERSION_NAME=$NAME" >> "$GITHUB_ENV"
+
+      - name: Restore signing key
+        working-directory: twa
+        run: echo "${{ secrets.ANDROID_KEYSTORE_B64 }}" | base64 -d > stashbook.keystore
+
+      - name: Generate Android project and build
+        working-directory: twa
+        env:
+          BUBBLEWRAP_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          BUBBLEWRAP_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          bubblewrap update --skipVersionUpgrade
+          bubblewrap build --skipPwaValidation
+          mkdir -p ../out
+          cp app-release-signed.apk "../out/Stashbook-${VERSION_NAME}.apk"
+
+      - name: Upload build (test runs)
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: stashbook-apk
+          path: out/*.apk
+
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" out/*.apk \
+            --title "Stashbook $VERSION_NAME" \
+            --notes "Android app. Download the .apk below on your phone and open it. You may need to allow installs from your browser or files app the first time. Updates: install the newer .apk over the old one, or use Obtainium to get them automatically."
+
+      - name: Remove signing key
+        if: always()
+        run: rm -f twa/stashbook.keystore
