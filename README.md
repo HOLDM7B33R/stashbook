@@ -32,44 +32,21 @@ Then open http://localhost:5173. Resize the browser narrow, or use dev tools pho
 
 ## Get it on your phone
 
-### Option A: install as a web app (quickest)
+### Android app (APK)
 
-1. Host the folder on any HTTPS static host (GitHub Pages, Netlify, Vercel, Cloudflare Pages). The camera needs HTTPS.
-2. Open the URL in Chrome on Android, then menu → **Add to Home screen / Install app**.
+Download the latest `.apk` from **[Releases](https://github.com/HOLDM7B33R/stashbook/releases/latest)** on your phone and open it. The first time, Android asks you to allow installs from your browser or files app. For automatic update alerts, add this repo's URL to [Obtainium](https://github.com/ImranR98/Obtainium).
 
-It then opens full screen, works offline and behaves like an app.
+The app is a Trusted Web Activity: it opens https://holdm7b33r.github.io/stashbook/ full screen, so changes pushed to `main` reach it straight away; a new APK is only needed when the Android wrapper itself changes (name, icon, share settings). Data in the app is separate from data in Chrome: Export in one, Import in the other.
 
-### Option B: real APK with Capacitor
+### Web app
 
-Needs Android Studio (it brings the Android SDK and Java).
+Open https://holdm7b33r.github.io/stashbook/ in Chrome on Android, then menu → **Add to Home screen / Install app**.
 
-```powershell
-npm init -y
-npm i @capacitor/core @capacitor/android
-npm i -D @capacitor/cli
-npx cap init Stashbook com.stashbook.app --web-dir www
-```
+### Releasing a new APK (maintainer)
 
-Copy the app files into `www` (Capacitor serves from there):
-
-```powershell
-New-Item -ItemType Directory -Force www; Copy-Item index.html,styles.css,app.js,db.js,sw.js,manifest.webmanifest,catalog.json www; Copy-Item -Recurse -Force icons www
-```
-
-```powershell
-npx cap add android
-npx cap open android
-```
-
-In Android Studio: **Build → Build Bundle(s) / APK(s) → Build APK(s)**. The APK lands in `android/app/build/outputs/apk/debug/`. Copy it to your phone and install it (allow "install unknown apps" for your file manager).
-
-After changing the web files, copy them into `www` again and run `npx cap sync android`.
-
-Camera note: the file input with `capture` works inside Capacitor's WebView. If the camera button only offers the gallery on your phone, add the `@capacitor/camera` plugin later.
-
-### Option C: APK from a hosted PWA (no Android Studio)
-
-Host it (Option A), then paste the URL into https://www.pwabuilder.com and download the Android package.
+- Push a tag: `git tag v1.1.0` then `git push origin v1.1.0`. The **Android APK** GitHub Action (`.github/workflows/android.yml`) builds the APK with [Bubblewrap](https://github.com/GoogleChromeLabs/bubblewrap) from `twa/twa-manifest.json`, signs it and publishes a Release. Run the action by hand from the Actions tab for a test build (downloadable as an artifact).
+- Signing key: kept locally in `signing/` (git-ignored) and as the repo secrets `ANDROID_KEYSTORE_B64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_PASSWORD`. **Back up `signing/`.** If the key is lost, installed apps can't be updated.
+- Full-screen mode (no browser bar) relies on https://holdm7b33r.github.io/.well-known/assetlinks.json, served from the `HOLDM7B33R/HOLDM7B33R.github.io` repo. It holds the key's SHA-256 fingerprint; keep it in step if the key ever changes.
 
 ## Files
 

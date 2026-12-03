@@ -1274,6 +1274,11 @@ async function importBackup(file) {
   toast(`Imported ${n} items`);
 }
 
+// The Android app opens this site with an android-app:// referrer; remember it for the session.
+const APK_URL = 'https://github.com/HOLDM7B33R/stashbook/releases/latest';
+if (document.referrer.startsWith('android-app://')) sessionStorage.setItem('inApk', '1');
+const IN_APK = sessionStorage.getItem('inApk') === '1';
+
 function openSettings() {
   openSheet(async body => {
     const est = await navigator.storage?.estimate?.().catch(() => null);
@@ -1293,6 +1298,9 @@ function openSettings() {
         <button class="btn" data-export>${icon('download')} Export</button>
         <label class="btn">${icon('upload')} Import<input type="file" accept="application/json,.json" hidden data-import></label>
       </div>
+      ${IN_APK ? '' : `<div class="section-label">Android app</div>
+      <p class="hint" style="margin:0 0 10px">Get Stashbook as an Android app from GitHub. Your data doesn't move over by itself: Export here first, then Import in the app.</p>
+      <a class="btn block" href="${APK_URL}" target="_blank" rel="noopener">${icon('download')} Download the Android app</a>`}
       <p class="hint" style="margin-top:18px">Tip: install Stashbook, then share screenshots to it from your gallery.</p>
       <p class="hint" style="margin-top:10px">Stashbook is a fan-made personal log. Not affiliated with any game publisher.</p>`;
     wireClose(body);
