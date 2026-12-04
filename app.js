@@ -257,18 +257,15 @@ function garageRow(g) {
     </div></button>`;
 }
 
+// Favourites are always pinned to the top; the chosen sort orders the rest (and the favourites among themselves).
 function sortItems(list) {
-  const by = state.sort;
-  const out = [...list];
-  if (by === 'name') out.sort((a, b) => a.name.localeCompare(b.name));
-  else if (by === 'fav') out.sort((a, b) => (b.favourite ? 1 : 0) - (a.favourite ? 1 : 0) || b.createdAt - a.createdAt);
-  else out.sort((a, b) => b.createdAt - a.createdAt);
-  return out;
+  const byName = state.sort === 'name';
+  return [...list].sort((a, b) => (b.favourite ? 1 : 0) - (a.favourite ? 1 : 0)
+    || (byName ? a.name.localeCompare(b.name) : b.createdAt - a.createdAt));
 }
 const sortSelect = () => `<select data-sort aria-label="Sort">
-  <option value="recent" ${state.sort === 'recent' ? 'selected' : ''}>Newest</option>
-  <option value="name" ${state.sort === 'name' ? 'selected' : ''}>A–Z</option>
-  <option value="fav" ${state.sort === 'fav' ? 'selected' : ''}>Favourites</option></select>`;
+  <option value="recent" ${state.sort !== 'name' ? 'selected' : ''}>Newest</option>
+  <option value="name" ${state.sort === 'name' ? 'selected' : ''}>A–Z</option></select>`;
 
 function viewVehicles() {
   if (!state.vehicles.length && !state.sold.length) return emptyState('car', 'No vehicles yet', 'Got a new ride? Snap a photo of it on screen and register it here.', { act: 'add-vehicle', label: 'Add vehicle' });

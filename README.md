@@ -3,7 +3,7 @@
 Personal companion log for your game save: garages, registered vehicles and saved outfits, each with photos taken on your phone.
 
 - **Garages**: name, location, number of spaces, photo. Shows spaces used/free and which cars are parked there.
-- **Vehicles**: nickname, make, model, class, colour, plate, garage, mods/notes, favourite, several photos (first is the cover). Filter by garage, search, sort.
+- **Vehicles**: nickname, make, model, class, colour, plate, garage, mods/notes, favourite, several photos (first is the cover). Filter by garage, search, sort (newest or A to Z). Favourites are always pinned to the top.
 - **Outfits**: the name you saved it as, character, tags, pieces/notes, photos.
 - **Camera**: "Take photo" opens the phone's rear camera; "From gallery" picks existing screenshots. After a single photo, a crop screen lets you drag a frame onto the vehicle or outfit; tap any thumbnail later to re-frame it. Photos are shrunk to about 1800px so hundreds fit.
 - **Library**: every known GTA VI vehicle (231 models) and garage/safehouse (26), from `catalog.json`. Browse by class, see what you own vs. what's missing, tap to add. Garages has **Quick add**: tick every garage you own and add them in one go. Each garage links to its GTABase page (photos, info) and the GTABase map. The forms also have a "Pick from library" button that fills in make, model and class (or location, spaces and price for garages). To update the list, edit `catalog.json`; installed copies pick up the new file next time they open online.
