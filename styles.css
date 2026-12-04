@@ -425,3 +425,14 @@ ul.details li::marker { color: var(--pink); }
 /* iPhone install steps */
 .ios-steps { margin: 0 0 8px; padding-left: 20px; }
 .ios-steps li { margin: 3px 0; }
+
+/* expandable notes in Settings */
+.more-info { background: var(--surface-2); border-radius: 12px; padding: 0 14px; margin: 0 0 14px; font-size: 13.5px; color: var(--muted); }
+.more-info summary { cursor: pointer; padding: 12px 0; font-weight: 700; color: var(--text); list-style: none; display: flex; justify-content: space-between; }
+.more-info summary::-webkit-details-marker { display: none; }
+.more-info summary::after { content: '+'; font-size: 18px; line-height: 1; color: var(--teal); }
+.more-info[open] summary::after { content: '−'; }
+.more-info h4 { margin: 10px 0 4px; font-size: 13px; color: var(--text); }
+.more-info ul { margin: 0 0 10px; padding-left: 18px; }
+.more-info li { margin: 4px 0; line-height: 1.45; }
+.more-info code { font-size: 12px; }

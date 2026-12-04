@@ -1472,6 +1472,31 @@ const IN_APK = sessionStorage.getItem('inApk') === '1';
 const IS_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const STANDALONE = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 
+// Expandable "how backups work" notes under the Export / Import buttons, with the phone's own tips first.
+function backupDetails() {
+  const general = `<ul>
+      <li>Your garages, vehicles, outfits, sold list and photos live only on this device. Nothing is uploaded.</li>
+      <li><b>Export</b> makes one <code>.json</code> file with everything, photos included. Keep it somewhere safe: Drive, iCloud, email to yourself.</li>
+      <li>Add a <b>password</b> when exporting to lock the file. Import then asks for it. A forgotten password can't be recovered.</li>
+      <li><b>Import</b> adds the backup to what's already here. Anything in both is replaced by the backup's copy, so nothing is doubled and nothing else is removed.</li>
+      <li>Moving to a new phone: Export on the old one, open Stashbook on the new one, then Import.</li>
+    </ul>`;
+  const ios = `<h4>iPhone and iPad</h4><ul>
+      <li>Export, then <b>Save to Files</b> and pick iCloud Drive or Google Drive. To restore, Import and pick the file from Files.</li>
+      <li>The home screen app and Safari keep <b>separate data</b>. Export in one, Import in the other.</li>
+      <li>Use the home screen app: Safari can clear a website's saved data after a few weeks without a visit. Home screen apps are kept.</li>
+      <li>Sharing screenshots in from Photos isn't possible on iPhone. Use From gallery in the app.</li>
+    </ul>`;
+  const android = `<h4>Android</h4><ul>
+      <li>Export, then <b>Share</b> and pick Drive, or keep the file in Downloads.</li>
+      <li>The Android app and Chrome keep <b>separate data</b>. Export in one, Import in the other.</li>
+      <li>Uninstalling the app or clearing Chrome's site data deletes everything here, so Export first.</li>
+      <li>Turn on Protected storage above so the phone won't clear your data when space runs low.</li>
+    </ul>`;
+  return `<details class="more-info"><summary>How backups work</summary>
+    ${general}${IS_IOS ? ios + android : android + ios}</details>`;
+}
+
 function openSettings() {
   openSheet(async body => {
     const est = await navigator.storage?.estimate?.().catch(() => null);
@@ -1491,6 +1516,7 @@ function openSettings() {
         <button class="btn" data-export>${icon('download')} Export</button>
         <label class="btn">${icon('upload')} Import<input type="file" accept="application/json,.json" hidden data-import></label>
       </div>
+      ${backupDetails()}
       ${IS_IOS ? (STANDALONE ? '' : `<div class="section-label">iPhone app</div>
       <p class="hint" style="margin:0 0 6px">Add Stashbook to your home screen so it opens full screen like an app and works offline:</p>
       <ol class="hint ios-steps"><li>Open this page in <b>Safari</b>.</li><li>Tap <b>Share</b> (the square with an arrow).</li><li>Tap <b>Add to Home Screen</b>, then <b>Add</b>.</li></ol>
