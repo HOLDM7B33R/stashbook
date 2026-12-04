@@ -479,6 +479,21 @@ const classChips = cls => {
   return `<div class="chips">${['all', ...classes].map(c => `<button class="chip ${cls === c ? 'on' : ''}" data-lib-cls="${esc(c)}">${c === 'all' ? 'All classes' : esc(c)}<b>${n(c)}</b></button>`).join('')}</div>`;
 };
 
+// You can only keep as many vehicles as your garages have spaces, so the Library
+// measures against garage spaces, not against every model in the game.
+function spacesCard(models, total) {
+  const kept = state.vehicles.length;
+  const spaces = state.garages.reduce((n, g) => n + (Number(g.capacity) || 0), 0);
+  const noLimit = state.garages.some(g => !(Number(g.capacity) > 0));
+  const sub = `${models} different model${models === 1 ? '' : 's'} · ${total} in the game`;
+  if (!state.garages.length) return `<div class="lib-progress"><div><strong>${kept}</strong> vehicle${kept === 1 ? '' : 's'} registered</div>
+    <p class="lib-sub">${sub}. Add your garages to see how many spaces you have.</p></div>`;
+  const pct = spaces ? Math.min(100, kept / spaces * 100) : 0;
+  return `<div class="lib-progress"><div><strong>${kept}</strong> of ${spaces}${noLimit ? '+' : ''} garage spaces used</div>
+    <div class="cap ${spaces && kept >= spaces ? 'full' : ''}"><i style="width:${pct}%"></i></div>
+    <p class="lib-sub">${sub}. Each vehicle needs a free garage space to register.</p></div>`;
+}
+
 function viewLibrary() {
   const L = state.lib, kind = L.kind, cat = state.catalog[kind];
   const seg = `<div class="seg"><button data-lib-kind="vehicles" class="${kind === 'vehicles' ? 'on' : ''}">Vehicles</button><button data-lib-kind="garages" class="${kind === 'garages' ? 'on' : ''}">Garages</button></div>`;
@@ -488,12 +503,12 @@ function viewLibrary() {
   const owned = pool.filter(it => isOwned(kind, it)).length;
   const list = filterCatalog(kind, state.q.library, kind === 'vehicles' ? L.cls : 'all', L.show);
   const wishN = kind === 'vehicles' ? cat.filter(it => wishFor(it)).length : 0;
-  const shows = [['all', 'All', pool.length], ['owned', 'Owned', owned], ['missing', 'Missing', pool.length - owned], ...(kind === 'vehicles' ? [['wishlist', 'Wishlist', wishN]] : [])];
+  const shows = [['all', 'All', pool.length], ['owned', 'Owned', owned], ['missing', kind === 'vehicles' ? 'Not owned' : 'Missing', pool.length - owned], ...(kind === 'vehicles' ? [['wishlist', 'Wishlist', wishN]] : [])];
   const show = `<div class="show-seg" role="tablist" style="grid-template-columns:repeat(${shows.length},1fr)">${shows.map(([v, t, c]) => `<button role="tab" aria-selected="${L.show === v}" class="${L.show === v ? 'on' : ''}" data-lib-show="${v}">${t}<small>${c}</small></button>`).join('')}</div>`;
   const emptyMsg = L.show === 'owned' ? 'Nothing owned here yet. Tap a model under All to add it.' : L.show === 'wishlist' ? 'No wishlist yet. Open a model and tap "Want it".' : 'No matches.';
   return `${seg}
-    <div class="lib-progress"><div><strong>${owned}</strong> of ${pool.length} ${kind === 'vehicles' ? 'models' : 'garages & safehouses'} owned${pool.length < cat.length ? ` <span class="lib-sub">(${cat.length - pool.length} more in later chapters)</span>` : ''}</div>
-      <div class="cap"><i style="width:${pool.length ? owned / pool.length * 100 : 0}%"></i></div></div>
+    ${kind === 'vehicles' ? spacesCard(owned, pool.length) : `<div class="lib-progress"><div><strong>${owned}</strong> of ${pool.length} garages & safehouses owned${pool.length < cat.length ? ` <span class="lib-sub">(${cat.length - pool.length} more in later chapters)</span>` : ''}</div>
+      <div class="cap"><i style="width:${pool.length ? owned / pool.length * 100 : 0}%"></i></div></div>`}
     ${kind === 'garages' ? `<div class="btn-row" style="margin-bottom:12px"><button class="btn primary" data-act="quick-garages">${icon('plus')} Quick add</button><button class="btn" data-act="garage-map">${icon('pin')} Map</button></div>` : ''}
     ${searchBar(kind === 'vehicles' ? 'Search model or make' : 'Search garages or areas')}
     ${show}

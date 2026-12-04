@@ -436,3 +436,4 @@ ul.details li::marker { color: var(--pink); }
 .more-info ul { margin: 0 0 10px; padding-left: 18px; }
 .more-info li { margin: 4px 0; line-height: 1.45; }
 .more-info code { font-size: 12px; }
+.lib-progress p.lib-sub { margin: 6px 0 0; line-height: 1.4; }
