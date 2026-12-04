@@ -1,6 +1,6 @@
 // Offline support: the app shell is cached so it opens with no signal.
-const CACHE = 'stashbook-v27';
-const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'db.js', 'manifest.webmanifest', 'catalog.json', 'icons/icon.svg', 'icons/icon-maskable.svg'];
+const CACHE = 'stashbook-v28';
+const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'db.js', 'manifest.webmanifest', 'catalog.json', 'icons/icon.svg', 'icons/icon-maskable.svg', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));

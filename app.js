@@ -1468,6 +1468,9 @@ function unlockBackup(wrap) {
 const APK_URL = 'https://github.com/HOLDM7B33R/stashbook/releases/latest';
 if (document.referrer.startsWith('android-app://')) sessionStorage.setItem('inApk', '1');
 const IN_APK = sessionStorage.getItem('inApk') === '1';
+// iPhone/iPad (iPadOS reports as Mac with touch). Installed = opened from the home screen.
+const IS_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const STANDALONE = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 
 function openSettings() {
   openSheet(async body => {
@@ -1482,16 +1485,20 @@ function openSettings() {
       <div class="setting-row"><div>Protected storage<small>${persisted ? 'On: the phone will not clear your data to free space.' : 'Off: the phone may clear data if it runs very low on space.'}</small></div>
         ${persisted ? '' : '<button class="btn" data-persist>Turn on</button>'}</div>
       <div class="section-label">Backup</div>
-      <p class="hint" style="margin:0 0 12px">Everything is stored only on this phone. Export a backup now and then, or before you switch phones or clear browser data. Tip: Export, then Share and pick Drive to save it to Google Drive.</p>
+      <p class="hint" style="margin:0 0 12px">Everything is stored only on this phone. Export a backup now and then, or before you switch phones or clear browser data. ${IS_IOS ? 'Tip: Export, then Save to Files and pick iCloud Drive or Google Drive.' : 'Tip: Export, then Share and pick Drive to save it to Google Drive.'}</p>
       <p class="hint" style="margin:0 0 12px">Last backup: ${lastBk ? esc(new Date(lastBk).toLocaleString()) : 'never'}</p>
       <div class="btn-row" style="margin-bottom:10px">
         <button class="btn" data-export>${icon('download')} Export</button>
         <label class="btn">${icon('upload')} Import<input type="file" accept="application/json,.json" hidden data-import></label>
       </div>
-      ${IN_APK ? '' : `<div class="section-label">Android app</div>
+      ${IS_IOS ? (STANDALONE ? '' : `<div class="section-label">iPhone app</div>
+      <p class="hint" style="margin:0 0 6px">Add Stashbook to your home screen so it opens full screen like an app and works offline:</p>
+      <ol class="hint ios-steps"><li>Open this page in <b>Safari</b>.</li><li>Tap <b>Share</b> (the square with an arrow).</li><li>Tap <b>Add to Home Screen</b>, then <b>Add</b>.</li></ol>
+      <p class="hint" style="margin:0 0 10px">The home screen app keeps its own data, separate from Safari: Export here first, then Import in the app.</p>`)
+      : IN_APK ? '' : `<div class="section-label">Android app</div>
       <p class="hint" style="margin:0 0 10px">Get Stashbook as an Android app from GitHub. Your data doesn't move over by itself: Export here first, then Import in the app.</p>
       <a class="btn block" href="${APK_URL}" target="_blank" rel="noopener">${icon('download')} Download the Android app</a>`}
-      <p class="hint" style="margin-top:18px">Tip: install Stashbook, then share screenshots to it from your gallery.</p>
+      ${IS_IOS ? '' : '<p class="hint" style="margin-top:18px">Tip: install Stashbook, then share screenshots to it from your gallery.</p>'}
       <p class="hint" style="margin-top:10px">Stashbook is a fan-made personal log. Not affiliated with any game publisher.</p>`;
     wireClose(body);
     $('[data-export]', body).onclick = async () => { if (await exportBackup()) closeSheet(); };

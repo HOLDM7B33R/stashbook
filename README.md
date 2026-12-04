@@ -43,6 +43,15 @@ The app is a Trusted Web Activity: it opens https://holdm7b33r.github.io/stashbo
 
 Open https://holdm7b33r.github.io/stashbook/ in Chrome on Android, then menu → **Add to Home screen / Install app**.
 
+### iPhone and iPad
+
+There's no iOS app; use the web app. Open https://holdm7b33r.github.io/stashbook/ in **Safari**, tap **Share**, then **Add to Home Screen**. It then opens full screen from its own icon and works offline. Settings shows these steps on iPhone. Notes:
+
+- The home screen app has its own storage, separate from Safari: Export in one, Import in the other.
+- Backups save through **Save to Files** (iCloud Drive, Google Drive and so on).
+- Sharing screenshots into Stashbook from Photos isn't possible on iOS; use From gallery in the app instead.
+- Use the home screen app rather than a Safari tab: Safari can clear a website's stored data after weeks without a visit, while home screen apps are kept. Export now and then all the same.
+
 ### Releasing a new APK (maintainer)
 
 - Push a tag: `git tag v1.1.0` then `git push origin v1.1.0`. The **Android APK** GitHub Action (`.github/workflows/android.yml`) builds the APK with [Bubblewrap](https://github.com/GoogleChromeLabs/bubblewrap) from `twa/twa-manifest.json`, signs it and publishes a Release. Run the action by hand from the Actions tab for a test build (downloadable as an artifact).
